@@ -1,0 +1,16 @@
+{
+  "name": "glowblown-kit",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host localhost --port 5188",
+    "build": "tsc --noEmit && vite build"
+  },
+  "devDependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.1",
+    "playwright": "^1.65.2",
+    "typescript": "^5.9.3",
+    "vite": "^6.4.6"
+  }
+}

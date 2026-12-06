@@ -1,0 +1,304 @@
+/* ============ Buttons ============
+   hot   : the one thing to do now (molten glass). Hover makes it hotter, press squeezes it.
+   steel : secondary actions on marver steel. Hover slides a reflection across.
+   quiet : text actions. Hover lifts the text to full colour with warm under-light. */
+
+.btn {
+  --h: 52px;
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
+  min-height: var(--h); padding: 0 var(--s-5);
+  border: 0; border-radius: var(--r-steel);
+  font: var(--t-button); font-stretch: 92%;
+  text-decoration: none; cursor: pointer; isolation: isolate; overflow: hidden;
+  transition: transform var(--m-press) var(--ease-out), box-shadow var(--m-hover) var(--ease-out),
+              background-position var(--m-flow) var(--ease-flow), color var(--m-hover) linear, filter var(--m-hover) linear;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn svg { width: 20px; height: 20px; flex: none; }
+.btn--block { display: flex; width: 100%; }
+.btn--small { --h: 44px; padding: 0 var(--s-4); }
+/* small figures share one role */
+.fig, .clock, .row__fit, .ticket--mini .ticket__fit, .cpost__pair b, .vitrine__cap b, .vitrine--empty figcaption b { font: var(--t-figure); font-stretch: 82%; font-variant-numeric: tabular-nums; }
+
+.btn--hot {
+  color: var(--c-on-hot);
+  background: linear-gradient(180deg, var(--glow-1200) 0%, var(--glow-1100) 18%, var(--glow-1000) 45%, var(--glow-900) 75%, var(--glow-800) 100%);
+  background-size: 100% 180%; background-position: 0 100%;
+  box-shadow: inset 0 1px 0 rgb(255 244 214 / 0.8), inset 0 -2px 0 rgb(140 34 6 / 0.45),
+              0 12px 30px -10px rgb(244 105 27 / 0.7), 0 2px 0 rgb(60 14 2 / 0.6);
+}
+/* slow convection inside the glass: the button is never fully still */
+.btn--hot::before {
+  content: ""; position: absolute; inset: -40% -10%; z-index: -1;
+  background: radial-gradient(40% 60% at 30% 70%, rgb(255 226 170 / 0.55), transparent 70%),
+              radial-gradient(35% 50% at 75% 30%, rgb(255 192 108 / 0.4), transparent 70%);
+  animation: convection 7s var(--ease-flow) infinite alternate;
+  pointer-events: none;
+}
+@keyframes convection { to { transform: translate3d(6%, -8%, 0) rotate(8deg); } }
+.btn--hot:hover, .btn--hot.is-hover { background-position: 0 30%; box-shadow: inset 0 1px 0 rgb(255 250 230 / 0.9), inset 0 -2px 0 rgb(140 34 6 / 0.35), 0 14px 40px -8px rgb(255 148 58 / 0.85), 0 2px 0 rgb(60 14 2 / 0.6); }
+.btn--hot:active, .btn--hot.is-active { transform: translateY(1px) scale(0.97, 0.95); background-position: 0 60%; }
+.btn--hot[aria-disabled="true"] {
+  color: var(--c-text-quiet); background: var(--c-surface-raised); box-shadow: var(--e-rim), var(--e-contact); cursor: not-allowed;
+}
+.btn--hot[aria-disabled="true"]::before { display: none; }
+.btn[aria-busy="true"] { cursor: progress; }
+.btn--hot[aria-busy="true"]::before { animation-duration: 1.2s; }
+
+.btn--steel {
+  --h: 48px;
+  color: var(--c-text);
+  background: linear-gradient(180deg, var(--steel-600), var(--steel-700) 45%, var(--steel-800));
+  box-shadow: var(--e-rim), inset 0 0 0 1px rgb(255 255 255 / 0.04), var(--e-rest);
+}
+.btn--steel::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 35%, rgb(220 232 255 / 0.16) 48%, rgb(255 190 140 / 0.10) 55%, transparent 68%);
+  transform: translateX(-80%); transition: transform 480ms var(--ease-out);
+}
+.btn--steel:hover::after, .btn--steel.is-hover::after { transform: translateX(80%); }
+.btn--steel:hover, .btn--steel.is-hover { box-shadow: inset 0 1px 0 rgb(169 193 255 / 0.18), inset 0 -1px 0 rgb(255 140 60 / calc(0.2 + var(--heat) * 0.35)), inset 0 0 0 1px rgb(255 255 255 / 0.06), var(--e-rest); }
+.btn--steel:active, .btn--steel.is-active { transform: translateY(1px) scale(0.98); filter: brightness(0.92); }
+.btn--steel[aria-disabled="true"] { color: var(--c-text-quiet); filter: saturate(0.4) brightness(0.8); cursor: not-allowed; }
+.btn--steel[aria-disabled="true"]::after { display: none; }
+.btn--steel.is-done { color: var(--c-cold); }
+
+.btn--quiet {
+  --h: 44px; padding: 0 var(--s-3);
+  color: var(--c-text-2); background: transparent;
+}
+.btn--quiet::after {
+  content: ""; position: absolute; left: 18%; right: 18%; bottom: 6px; height: 10px; z-index: -1;
+  background: radial-gradient(50% 100% at 50% 100%, rgb(255 140 60 / 0.45), transparent);
+  opacity: 0; transition: opacity var(--m-hover) linear;
+}
+.btn--quiet:hover, .btn--quiet.is-hover { color: var(--c-text); }
+.btn--quiet:hover::after, .btn--quiet.is-hover::after { opacity: 1; }
+.btn--quiet:active { transform: scale(0.97); }
+
+/* round steel icon button */
+.icon-btn {
+  display: inline-grid; place-items: center;
+  width: var(--hit); height: var(--hit); border-radius: var(--r-round); border: 0;
+  color: var(--c-text-2);
+  background: radial-gradient(circle at 50% 30%, var(--steel-600), var(--steel-800));
+  box-shadow: var(--e-rim), var(--e-rest);
+  cursor: pointer;
+  transition: transform var(--m-press) var(--ease-out), color var(--m-hover) linear, box-shadow var(--m-hover) linear;
+}
+.icon-btn svg { width: 20px; height: 20px; }
+.icon-btn:hover, .icon-btn.is-hover { color: var(--c-text); box-shadow: inset 0 1px 0 rgb(169 193 255 / 0.2), inset 0 -2px 4px rgb(255 140 60 / calc(0.15 + var(--heat) * 0.3)), var(--e-rest); }
+.icon-btn:active, .icon-btn.is-active { transform: scale(0.92); }
+.icon-btn[aria-pressed="true"] { color: var(--c-text-quiet); }
+.icon-btn--bare { background: transparent; box-shadow: none; }
+
+/* ============ Keycap (desktop shortcut hint) ============ */
+.key {
+  display: inline-grid; place-items: center; min-width: 28px; height: 24px; padding: 0 6px;
+  border-radius: var(--r-steel-inner); font: var(--t-note); color: var(--c-text-2);
+  background: var(--c-surface-inset); box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+
+/* ============ Order ticket: the work order clipped above the bench ============ */
+.ticket {
+  position: relative; display: grid; grid-template-columns: auto 1fr; gap: var(--s-4); align-items: center;
+  padding: var(--s-4) var(--s-5) var(--s-4) var(--s-4);
+  color: var(--c-ink); border-radius: var(--r-paper);
+  background:
+    radial-gradient(120% 90% at 100% 110%, rgb(255 150 70 / calc(0.10 + var(--heat) * 0.18)), transparent 60%),
+    linear-gradient(170deg, var(--paper-100), var(--paper-200));
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.4), 0 14px 28px -12px rgb(5 3 2 / 0.9);
+}
+.ticket__drawing { width: 84px; height: 112px; }
+.ticket__name { font: var(--t-title); font-stretch: var(--wdth-title); color: var(--c-ink); }
+.ticket__facts { display: grid; gap: 6px; margin-top: var(--s-2); }
+.ticket__fact { display: flex; align-items: center; gap: var(--s-2); font: var(--t-label); color: var(--c-ink-quiet); }
+.ticket__fact svg { width: 16px; height: 16px; flex: none; }
+.ticket__bead { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: inset -2px -3px 4px rgb(0 0 0 / 0.35), inset 2px 2px 3px rgb(255 255 255 / 0.7); }
+/* stub with the number, torn along a perforation */
+.ticket__stub {
+  grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline;
+  margin: var(--s-2) calc(var(--s-5) * -1) calc(var(--s-4) * -1) calc(var(--s-4) * -1);
+  padding: var(--s-3) var(--s-5) var(--s-3) var(--s-4);
+  border-top: 1.5px dashed rgb(34 24 20 / 0.35);
+  font: var(--t-label); color: var(--c-ink-quiet);
+}
+.ticket__stub b { font-weight: 700; color: var(--c-ink); font-variant-numeric: tabular-nums; }
+.ticket::before, .ticket::after { /* perforation notches */
+  content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--notch-bg, var(--c-field)); bottom: calc(var(--stub-h, 44px) - 7px);
+}
+.ticket::before { left: -7px; } .ticket::after { right: -7px; }
+.ticket--mini { grid-template-columns: auto auto; gap: var(--s-2); padding: var(--s-2) var(--s-3) var(--s-2) var(--s-2); }
+.ticket--mini::before, .ticket--mini::after { display: none; }
+.ticket--mini .ticket__drawing { width: 34px; height: 46px; }
+.ticket--mini .ticket__fit { color: var(--c-ink); }
+.ticket--mini .ticket__fitlabel { font: var(--t-note); color: var(--c-ink-quiet); }
+
+/* ============ Streak: this week's shelf ============ */
+.streak { display: grid; grid-template-columns: auto 1fr; gap: var(--s-5); align-items: end; }
+.streak__count { display: grid; gap: 2px; }
+.streak__num { font: var(--t-display); font-stretch: var(--wdth-display); font-variant-numeric: tabular-nums; }
+.streak__word { font: var(--t-label); color: var(--c-text-2); }
+.week { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; padding-bottom: 22px; }
+.week::after { /* the plank */
+  content: ""; position: absolute; left: -6px; right: -6px; bottom: 18px; height: 5px; border-radius: 1px;
+  background: linear-gradient(180deg, #4a3a31, #2a201b); box-shadow: 0 -1px 0 rgb(169 193 255 / 0.25), 0 6px 10px -4px rgb(0 0 0 / 0.8);
+}
+.week__day { position: relative; display: grid; justify-items: center; height: 58px; align-items: end; }
+.week__day svg { width: 34px; height: 54px; }
+.week__day small { position: absolute; bottom: -20px; font: var(--t-note); color: var(--c-text-2); }
+.week__day.is-today small { color: var(--c-hot); font-weight: 700; }
+.week__day.is-today path, .plank__slot.is-today path { stroke: var(--c-hot); stroke-opacity: 0.9; }
+.week__day.is-missed::before { /* ring left on the plank where a piece would stand */
+  content: ""; width: 22px; height: 6px; border-radius: 50%; margin-bottom: 1px;
+  border: 1px solid rgb(244 238 230 / 0.18);
+}
+
+/* ============ Big figure ============ */
+.figure { display: grid; gap: 2px; }
+.figure__value { font: var(--t-display-xl); font-stretch: var(--wdth-display); font-variant-numeric: tabular-nums; line-height: 0.86; }
+.figure__value small { font: var(--t-title); font-stretch: var(--wdth-title); margin-left: 2px; color: var(--c-text-2); }
+.figure__caption { font: var(--t-label); color: var(--c-text-2); }
+
+/* ============ Beads: what the piece earned ============ */
+.beads { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.bead { display: flex; align-items: center; gap: var(--s-3); font: var(--t-label); color: var(--c-text-quiet); }
+.bead i {
+  width: 20px; height: 20px; border-radius: 50%; flex: none;
+  background: radial-gradient(circle at 35% 30%, #4a4440, #1d1917 70%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+.bead.is-earned { color: var(--c-text); }
+.bead.is-earned i {
+  background: radial-gradient(circle at 34% 28%, #ffffff 0 12%, var(--glass-200) 22%, var(--glass-400) 55%, var(--glass-700) 100%);
+  box-shadow: 0 0 0 1px rgb(201 241 228 / 0.35), 0 4px 10px -2px rgb(143 224 200 / 0.45);
+}
+
+/* ============ Avatar ============ */
+.avatar {
+  --tint: var(--glass-400);
+  width: 36px; height: 36px; border-radius: 50%; flex: none; overflow: hidden;
+  display: grid; place-items: center; font: 700 14px/1 var(--font); color: var(--c-ink);
+  background: radial-gradient(circle at 35% 28%, #fff 0 8%, var(--tint) 45%, color-mix(in oklab, var(--tint), #000 45%));
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ============ Leaderboard rows ============ */
+.board { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.row {
+  position: relative; display: grid; grid-template-columns: 32px 36px 1fr 30px 64px 52px; gap: var(--s-3); align-items: center;
+  min-height: 56px; padding: 0 var(--s-3); border-radius: var(--r-steel-inner);
+  transition: background-color var(--m-hover) linear;
+}
+.row:hover, .row.is-hover { background: rgb(255 255 255 / 0.035); }
+.row__rank { font: var(--t-label); font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; color: var(--c-text-quiet); }
+.row__name { font: var(--t-label); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-text-2); }
+.row__piece svg { width: 30px; height: 44px; }
+.row__fit { text-align: right; }
+.row__time { font: var(--t-label); font-variant-numeric: tabular-nums; text-align: right; color: var(--c-text-quiet); }
+.row.is-you { background: linear-gradient(90deg, rgb(244 105 27 / 0.16), rgb(244 105 27 / 0.02) 60%, transparent); }
+.row.is-you .row__rank { color: var(--c-hot); }
+.row.is-you .row__name { color: var(--c-text); font-weight: 700; }
+
+/* ============ Tabs: two choices on a steel plate ============ */
+.tabs { position: relative; display: inline-grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; border-radius: var(--r-steel); background: var(--c-surface-inset); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.6); }
+.tabs__thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; border-radius: var(--r-steel-inner); background: linear-gradient(180deg, var(--steel-600), var(--steel-700)); box-shadow: var(--e-rim), var(--e-contact); transition: transform var(--m-layout) var(--ease-clink); }
+.tab { position: relative; z-index: 1; min-height: 40px; padding: 0 var(--s-4); border: 0; background: none; font: var(--t-label); color: var(--c-text-quiet); cursor: pointer; border-radius: var(--r-steel-inner); transition: color var(--m-hover) linear; }
+.tab:hover { color: var(--c-text-2); }
+.tab[aria-selected="true"] { color: var(--c-text); }
+
+/* ============ Sheet: steel panel that rises from the action ============ */
+.sheet {
+  display: grid; gap: var(--s-4); padding: var(--s-5);
+  border-radius: var(--r-steel); background: linear-gradient(180deg, var(--steel-700), var(--steel-800));
+  box-shadow: var(--e-rim), var(--e-float);
+}
+.sheet__title { font: var(--t-title); font-stretch: var(--wdth-title); }
+.sheet__preview { padding: var(--s-4); border-radius: var(--r-steel-inner); background: var(--c-surface-inset); font: var(--t-body); color: var(--c-text-2); box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5); }
+.sheet__who { font: var(--t-note); color: var(--c-text-quiet); }
+.sheet__actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+
+/* ============ Receipt next to the action ============ */
+.receipt {
+  display: inline-flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-steel-inner); background: var(--c-surface-raised); box-shadow: var(--e-rim), var(--e-rest);
+  font: var(--t-label); color: var(--c-text);
+  animation: clink-in var(--m-local) var(--ease-clink) both;
+}
+.receipt svg { width: 16px; height: 16px; color: var(--c-cold); }
+@keyframes clink-in { from { opacity: 0; transform: translateY(6px) scale(0.96); } }
+
+/* ============ HUD pieces ============ */
+.mouthpiece {
+  --p: 0;           /* pressure inside the bubble, 0..1 */
+  --ring: var(--c-cold);
+  position: relative; width: 92px; height: 92px; border: 0; border-radius: 50%; padding: 0; cursor: pointer;
+  background: radial-gradient(circle at 50% 38%, var(--steel-500), var(--steel-800) 70%);
+  box-shadow: var(--e-rim), var(--e-float);
+  transition: transform var(--m-press) var(--ease-out);
+  touch-action: none; -webkit-tap-highlight-color: transparent;
+}
+.mouthpiece::before { /* the pipe end, seen end-on */
+  content: ""; position: absolute; inset: 30px; border-radius: 50%;
+  background: radial-gradient(circle, #050404 0 34%, #3e434a 40%, #1d2024 75%);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.05);
+}
+.mouthpiece svg { position: absolute; inset: -6px; width: 104px; height: 104px; transform: rotate(-90deg); }
+.mouthpiece .track { stroke: rgb(255 255 255 / 0.07); }
+.mouthpiece .fill { stroke: var(--ring); stroke-dasharray: calc(var(--p) * 301.6) 301.6; transition: stroke 120ms linear; }
+.mouthpiece.is-blowing { transform: scale(0.95); --ring: var(--c-hot); }
+.mouthpiece.is-blowing::after { /* breath warms the pipe */
+  content: ""; position: absolute; inset: -14px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgb(255 148 58 / 0.0) 50%, rgb(255 148 58 / 0.35) 62%, transparent 72%);
+}
+.mouthpiece.is-danger { --ring: var(--c-setting); animation: strain 120ms linear infinite; }
+.mouthpiece[aria-disabled="true"] { filter: saturate(0) brightness(0.7); cursor: not-allowed; }
+@keyframes strain { 50% { transform: scale(0.95) translateX(1px); } }
+
+.furnace-btn {
+  --t: 0.7;  /* glass temperature mapped to 0..1 along the gauge */
+  position: relative; width: 84px; height: 84px; border: 0; padding: 0; border-radius: 50%; cursor: pointer;
+  background: conic-gradient(from 225deg, #4a4540 0deg, var(--glow-600) 40deg, var(--glow-700) 80deg, var(--glow-800) 130deg, var(--glow-900) 180deg, var(--glow-1100) 230deg, var(--glow-1200) 270deg, transparent 270deg);
+  box-shadow: var(--e-float);
+  transition: transform var(--m-press) var(--ease-out);
+}
+.furnace-btn::before { /* the steel face with the furnace mouth */
+  content: ""; position: absolute; inset: 7px; border-radius: 50%;
+  background: radial-gradient(circle, var(--glow-1200) 0 14%, var(--glow-1000) 30%, var(--glow-800) 46%, #3a2a22 50%, var(--steel-700) 54%, var(--steel-800) 100%);
+  box-shadow: inset 0 1px 0 rgb(169 193 255 / 0.15);
+}
+.furnace-btn__marker { /* the bead that rides the gauge */
+  position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; margin: -6px; border-radius: 50%;
+  background: var(--c-text); box-shadow: 0 0 0 2px var(--c-field), 0 2px 4px rgb(0 0 0 / 0.6);
+  transform: rotate(calc(225deg + var(--t) * 270deg)) translateY(-38.5px);
+  transition: transform var(--m-local) var(--ease-flow);
+}
+.furnace-btn:hover::before { filter: brightness(1.15); }
+.furnace-btn:active { transform: scale(0.94); }
+.furnace-btn.is-heating::before { animation: roar 0.6s var(--ease-flow) infinite alternate; }
+@keyframes roar { to { filter: brightness(1.35) saturate(1.1); } }
+
+.furnace-wrap { display: flex; align-items: center; gap: var(--s-3); }
+.heatword { display: grid; justify-items: start; gap: 2px; text-shadow: 0 1px 8px rgb(0 0 0 / 0.8); }
+.heatword b { font: var(--t-label); font-weight: 700; color: var(--c-text); }
+.heatword span { font: var(--t-note); color: var(--c-text-2); }
+.heatword.is-setting b { color: var(--c-setting); }
+
+.clock { white-space: nowrap; }
+.clock small { font: var(--t-note); color: var(--c-text-quiet); margin-left: var(--s-1); }
+
+/* drawn hint: a fingertip and its path, in the drawing's line */
+.hint { position: absolute; pointer-events: none; color: var(--c-text); }
+.hint svg { overflow: visible; }
+.hint .trail { stroke-dasharray: 6 6; animation: trail 1.6s linear infinite; }
+.hint .tip { animation: swipe 1.6s var(--ease-flow) infinite; transform-box: fill-box; }
+@keyframes trail { to { stroke-dashoffset: -24; } }
+@keyframes swipe { 0% { transform: translateX(-60px); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translateX(60px); opacity: 0; } }
+.hint--press .tip { animation: pressdot 1.4s var(--ease-flow) infinite; transform-origin: center; }
+@keyframes pressdot { 0%, 100% { transform: scale(1); } 40%, 70% { transform: scale(0.8); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn--hot::before, .hint .trail, .hint .tip, .furnace-btn.is-heating::before, .mouthpiece.is-danger { animation: none; }
+}

@@ -1,0 +1,150 @@
+/* Glowblown design tokens. Raw values first, semantic roles second.
+   Screens use only the semantic layer (--c-*, --t-*, --s-*, --r-*, --e-*, --m-*). */
+
+@font-face {
+  font-family: "Bricolage";
+  src: url("/fonts/BricolageGrotesque-Latin-Variable.woff2") format("woff2-variations"),
+       url("/fonts/BricolageGrotesque-Latin-Variable.woff2") format("woff2");
+  font-weight: 200 800;
+  font-stretch: 75% 100%;
+  font-display: swap;
+}
+/* Metric-close fallback so late font load does not shift the layout. */
+@font-face {
+  font-family: "Bricolage Fallback";
+  src: local("Arial Narrow"), local("Arial");
+  size-adjust: 96%;
+  ascent-override: 94%;
+  descent-override: 26%;
+}
+
+:root {
+  /* ---- raw: the hot shop at night ---- */
+  --soot-950: #0e0a09;
+  --soot-900: #16100e;
+  --soot-850: #1d1613;
+  --steel-850: #1b1d21;
+  --steel-800: #23262b;
+  --steel-700: #2d3137;
+  --steel-600: #3a3f46;
+  --steel-500: #4c525a;
+  --ash-50: #f4eee6;
+  --ash-300: #cbc1b5;
+  --ash-500: #a0968b;
+  --paper-100: #f1e8d6;
+  --paper-200: #e4d6bd;
+  --ink-900: #221814;
+  --ink-600: #5e4c40;
+
+  /* glass incandescence (blackbody ramp, see heat.ts) */
+  --glow-520: #2b0703;
+  --glow-600: #5e1206;
+  --glow-700: #a1210b;
+  --glow-800: #d6420f;
+  --glow-900: #f4691b;
+  --glow-1000: #ff943a;
+  --glow-1100: #ffc06c;
+  --glow-1200: #ffe2aa;
+
+  /* cold glass (soda-lime edge green) and the window */
+  --glass-200: #c9f1e4;
+  --glass-400: #8fe0c8;
+  --glass-700: #3f8f7c;
+  --moon-300: #a9c1ff;
+
+  /* ---- semantic colour roles ---- */
+  --c-field: var(--soot-900);            /* the room */
+  --c-field-deep: var(--soot-950);       /* corners away from both lights */
+  --c-surface: var(--steel-800);         /* marver steel: panels, sheets */
+  --c-surface-raised: var(--steel-700);  /* steel buttons, hovered rows */
+  --c-surface-inset: var(--steel-850);   /* grouped plates inside a panel */
+  --c-border: var(--steel-600);
+  --c-text: var(--ash-50);
+  --c-text-2: var(--ash-300);
+  --c-text-quiet: var(--ash-500);
+  --c-paper: var(--paper-100);           /* the work order ticket */
+  --c-paper-edge: var(--paper-200);
+  --c-ink: var(--ink-900);
+  --c-ink-quiet: var(--ink-600);
+
+  --c-hot: var(--glow-900);              /* ACCENT: molten = act now / you / today */
+  --c-hot-core: var(--glow-1100);
+  --c-hot-deep: var(--glow-800);
+  --c-on-hot: #2a0c03;                   /* text on molten */
+  --c-setting: #ff5a3c;                  /* stiffening, over-pressure: hurry */
+  --c-cold: var(--glass-400);            /* kept, survived, finished, earned */
+  --c-cold-deep: var(--glass-700);
+  --c-crack: #f6f1ea;                    /* crack lines are white light through broken glass */
+  --c-focus: var(--glass-200);
+  --c-moon: var(--moon-300);
+
+  /* light that the HUD receives from the hot glass; the game sets --heat 0..1 */
+  --heat: 0.7;
+  --heat-color: var(--glow-900);
+
+  /* ---- type roles (one family, voices by axes) ---- */
+  --font: "Bricolage", "Bricolage Fallback", system-ui, sans-serif;
+  /* display sizes follow the container (feed post or screen), not the browser window */
+  --t-display-xl: 780 clamp(56px, 7.2cqi, 104px)/0.9 var(--font);
+  --t-display: 760 clamp(36px, 4.2cqi, 56px)/0.96 var(--font);
+  --t-title: 660 24px/1.15 var(--font);
+  --t-body: 420 16px/1.5 var(--font);
+  --t-label: 560 14px/1.3 var(--font);
+  --t-note: 520 12px/1.3 var(--font);
+  --t-button: 660 16px/1 var(--font);
+  --t-figure: 720 22px/1 var(--font);     /* small scores and times: clock, row fit, ticket fit; 82% width, tabular */
+  --wdth-display: 78%;
+  --wdth-title: 90%;
+  --wdth-note: 88%;
+
+  /* ---- space ---- */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 72px;
+
+  /* ---- corners: steel is softly rounded, paper is nearly square, round things are round ---- */
+  --r-steel: 12px;
+  --r-steel-inner: 8px;
+  --r-paper: 3px;
+  --r-round: 999px;
+
+  /* ---- elevation: one low warm key, shadows fall down and soft, tinted to soot ---- */
+  --e-contact: 0 1px 0 rgb(0 0 0 / 0.55);
+  --e-rest: 0 1px 0 rgb(0 0 0 / 0.55), 0 10px 24px -10px rgb(6 3 2 / 0.75);
+  --e-float: 0 2px 0 rgb(0 0 0 / 0.5), 0 28px 56px -16px rgb(6 3 2 / 0.85);
+  /* rims: cool moon edge on top, warm glass light on the bottom edge, scaled by --heat */
+  --e-rim: inset 0 1px 0 rgb(169 193 255 / 0.10),
+           inset 0 -1px 0 rgb(255 140 60 / calc(0.06 + var(--heat) * 0.28));
+
+  /* ---- motion: hot things flow, cold things clink ---- */
+  --m-press: 90ms;
+  --m-hover: 180ms;
+  --m-local: 240ms;
+  --m-layout: 320ms;
+  --m-flow: 520ms;
+  --m-cool: 1800ms;
+  --ease-flow: cubic-bezier(0.45, 0, 0.15, 1);     /* viscous: slow start, long settle, no overshoot */
+  --ease-clink: cubic-bezier(0.2, 0.9, 0.3, 1.12); /* glass lands: fast, 3-4% overshoot */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.5, 0, 0.75, 0);
+
+  /* ---- layout ---- */
+  --w-content: 1120px;
+  --w-reading: 62ch;
+  --gutter: 24px;
+  --pad-phone: 16px;
+  --hit: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --m-flow: 1ms;
+    --m-layout: 1ms;
+    --m-cool: 1ms;
+  }
+}
