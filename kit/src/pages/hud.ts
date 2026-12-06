@@ -13,7 +13,8 @@ import { button, furnace, hintSwipe, iconButton, mouthpiece, ticket } from '../u
 type S = 'work' | 'hint' | 'danger' | 'cooling';
 
 export function render(root: HTMLElement) {
-  const s = (new URLSearchParams(location.search).get('s') ?? 'work') as S;
+  const raw = new URLSearchParams(location.search).get('s');
+  const s: S = (['work', 'hint', 'danger', 'cooling'] as const).includes(raw as S) ? (raw as S) : 'work';
   const temp = { work: 1000, hint: 1080, danger: 735, cooling: 520 }[s];
   const k = { work: 0.42, hint: 0.08, danger: 0.8, cooling: 0.97 }[s];
   const fit = { work: 0.63, hint: 0.18, danger: 0.81, cooling: 0.91 }[s];
