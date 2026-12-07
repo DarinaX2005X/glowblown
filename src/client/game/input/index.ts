@@ -18,6 +18,8 @@ export type InputHost = {
   onRetry(): void;
   /** Any first touch or key: unlocks sound, starts the clock. */
   onFirstGesture(): void;
+  /** Current spin of the pipe, rad/s, unsigned (held keys keep a working turn). */
+  spinSpeed?(): number;
 };
 
 export class Input {
@@ -58,6 +60,7 @@ export class Input {
         host.onFirstGesture();
         host.onStart(k, p);
       },
+      spinSpeed: () => host.spinSpeed?.() ?? 0,
     });
   }
 

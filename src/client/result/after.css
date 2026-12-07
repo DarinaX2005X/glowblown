@@ -109,6 +109,8 @@
   pointer-events: none;
   animation: wk-rise var(--m-flow) var(--ease-clink) both;
 }
+/* the rival's name over their glass in the scene */
+.af-race__tag { left: 0; top: 0; z-index: 1; justify-items: center; text-align: center; transition: opacity var(--m-flow) var(--ease-flow); will-change: transform; }
 .af-race__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 0; }
 .af-race__name { justify-self: start; min-width: 0; max-width: 100%; }
 .af-race__clock { font: var(--t-label); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c-ink); }

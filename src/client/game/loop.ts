@@ -6,7 +6,7 @@
 // One Workshop lives for the whole page; start() begins a new piece on the same scene.
 
 import { workshopAudio, type AudioFrame } from '../audio';
-import { createSession, TICK_HZ, type Order, type Outcome, type Session, type SimEventType } from '../../shared/sim';
+import { createSession, TICK_HZ, type Order, type Outcome, type Session, type SimEventType, type SimView } from '../../shared/sim';
 import { applyIntents, releaseAll, techniquesOf, type Technique } from './input/controls';
 import type { GestureKind } from './input/gestures';
 import { Input } from './input/index';
@@ -68,7 +68,7 @@ function throttleFit(session: Session): void {
 }
 
 /** Anything stepped in lockstep with the player's session (a ghost replay). */
-export type Companion = { step(): void; done(): boolean };
+export type Companion = { step(): void; done(): boolean; view?(): SimView };
 
 /** HUD elements that change every frame: written directly, never through React. */
 export type FastEls = { mouth?: HTMLElement | null; gauge?: HTMLElement | null; drawing?: HTMLElement | null };
@@ -165,6 +165,7 @@ export class Workshop {
         workshopAudio.unlock();
         if (this.stage === 'play' && !this.armed) this.arm();
       },
+      spinSpeed: () => Math.abs(this.session?.state.omega ?? 0),
     });
     this.input.attach(this.layer);
     workshopAudio.armOnGesture();
@@ -200,6 +201,7 @@ export class Workshop {
     this.ended = false;
     this.armed = false;
     this.companion = null;
+    this.scene?.setRival(null);
     this.acc = 0;
     this.wallT = 0;
     this.fillMark = 0;
@@ -230,6 +232,13 @@ export class Workshop {
    */
   setCompanion(ghost: Companion | null): void {
     this.companion = ghost;
+    // the rival's glass on its own pipe beside the player's; refreshed every frame in frame()
+    this.scene?.setRival(ghost?.view ? ghost.view() : null);
+  }
+
+  /** Where the rival's piece is on screen (for its name tag), or null without a race. */
+  rivalAnchor(): Anchor | null {
+    return this.companion && this.scene ? this.scene.rivalAnchor() : null;
   }
 
   get current(): { session: Session | null; order: Order | null; mode: Mode; stage: Stage } {
@@ -341,6 +350,8 @@ export class Workshop {
       if (steps === MAX_TICKS_PER_FRAME) this.acc = 0; // slow device: slow motion, never a skipped tick
       if (session.done()) this.end(session);
     }
+    // the view is a copy: the scene gets the rival's latest tick before it draws
+    if (this.companion?.view && this.scene) this.scene.setRival(this.companion.view());
 
     const r = readout(order, session);
     this.r = r;

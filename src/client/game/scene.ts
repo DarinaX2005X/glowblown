@@ -85,6 +85,13 @@ const PLACE = {
   wide: { salA: 1.0, salA0: 18, salB: 6, salScale: 0.85, mouthA: 40, mouthB: 125, mouthY: -16, winA: 30, winY: 14 },
 };
 
+/** Screen points (NDC) where the jacks' tips and the paddle's board lie on the near marver. */
+const TOOLS = {
+  tall: { jacks: [-0.3, -0.42], paddle: [0.42, -0.7] },
+  square: { jacks: [-0.4, -0.45], paddle: [0.5, -0.7] },
+  wide: { jacks: [-0.42, -0.42], paddle: [0.55, -0.62] },
+} as const;
+
 type EndState = {
   kind: Outcome;
   t: number;
@@ -410,6 +417,21 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
       benchScale: salK,
       roomScale: rk,
     });
+    // the tools on the near steel, found through screen points like Sal's seat: jacks lower left
+    // with their tips toward the drop, the paddle lower right, both running out of the frame
+    {
+      const tanV = Math.tan(THREE.MathUtils.degToRad(shot.fov) / 2);
+      const onTable = (nx: number, ny: number) => {
+        const dir = new THREE.Vector3(nx * tanV * aspect, ny * tanV, -1).normalize().applyQuaternion(cam.quaternion);
+        return pos.clone().addScaledVector(dir, (tableY - pos.y) / Math.min(-1e-3, dir.y));
+      };
+      const T = tall ? TOOLS.tall : wide ? TOOLS.wide : TOOLS.square;
+      ws.placeTools(
+        tableY,
+        { at: onTable(T.jacks[0], T.jacks[1]), toward: onTable(-1.4, T.jacks[1] - 0.8) },
+        { at: onTable(T.paddle[0], T.paddle[1]), toward: onTable(1.6, T.paddle[1] - 0.25) }
+      );
+    }
     salMount.scale.setScalar(P.salScale * salK);
     ws.freeze();
     fx.mouth.copy(ws.mouthCenter);

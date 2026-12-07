@@ -177,6 +177,72 @@ const DRUM_R = 19;
 export const TABLE_X = 96;
 export const TABLE_Z = 120;
 
+/** Where a tool lies on the marver: the point that shows in frame and the way it runs out of it. */
+export type ToolSpot = { at: THREE.Vector3; toward: THREE.Vector3 };
+
+/** A flat outline lying on the table (y up), extruded to its thickness, softly bevelled. */
+function flatPiece(shape: THREE.Shape, thick: number): THREE.BufferGeometry {
+  const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: true, bevelThickness: thick * 0.3, bevelSize: thick * 0.4, bevelSegments: 2, curveSegments: 10 });
+  g.rotateX(Math.PI / 2);
+  g.translate(0, thick * 1.3, 0);
+  return g;
+}
+
+/** Jacks lying on their side, tips at the origin, the spring bow 24 cm away along +x. */
+function jacksGeometry(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const s of [-1, 1]) {
+    // the blade: a long leaf of flat steel, rounded at the tip, that shapes the neck
+    const leaf = new THREE.Shape();
+    leaf.moveTo(0, -0.16);
+    leaf.quadraticCurveTo(-0.22, 0, 0, 0.16);
+    leaf.lineTo(5.6, 0.34);
+    leaf.lineTo(6.2, 0.2);
+    leaf.lineTo(6.2, -0.2);
+    leaf.lineTo(5.6, -0.34);
+    leaf.closePath();
+    const blade = flatPiece(leaf, 0.08);
+    blade.rotateY(-s * 0.05);
+    blade.translate(0, 0, s * 0.3);
+    parts.push(blade);
+    const a = new THREE.Vector3(6.1, 0.24, s * 0.62);
+    const b = new THREE.Vector3(24, 0.24, s * 2.2);
+    const leg = new THREE.CylinderGeometry(0.2, 0.17, a.distanceTo(b), 10, 1);
+    leg.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize()));
+    leg.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+    parts.push(leg);
+  }
+  const bow = new THREE.TorusGeometry(2.2, 0.2, 8, 20, Math.PI);
+  bow.rotateX(-Math.PI / 2);
+  bow.rotateY(-Math.PI / 2);
+  bow.translate(24, 0.24, 0);
+  parts.push(bow);
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+}
+
+/** A charred cherry paddle, board at the origin, handle along +x. */
+function paddleGeometry(): THREE.BufferGeometry {
+  const w = 2.6;
+  const board = new THREE.Shape();
+  board.moveTo(0.6, -w);
+  board.lineTo(7.4, -w);
+  board.quadraticCurveTo(8.2, -w, 8.6, -1.2);
+  board.lineTo(9.6, -0.55);
+  board.lineTo(9.6, 0.55);
+  board.lineTo(8.6, 1.2);
+  board.quadraticCurveTo(8.2, w, 7.4, w);
+  board.lineTo(0.6, w);
+  board.quadraticCurveTo(0, w, 0, w - 0.6);
+  board.lineTo(0, -w + 0.6);
+  board.quadraticCurveTo(0, -w, 0.6, -w);
+  const g = flatPiece(board, 0.32);
+  const handle = new THREE.CylinderGeometry(0.5, 0.6, 12, 12, 1);
+  handle.rotateZ(Math.PI / 2);
+  handle.translate(15.4, 0.6, 0);
+  return mergeGeometries([g, handle].map((x) => (x.index ? x.toNonIndexed() : x)));
+}
+
 export type Layout = {
   /** World point where the furnace mouth centre goes. */
   mouth: THREE.Vector3;
@@ -209,6 +275,11 @@ export class Workshop {
   readonly bench = new THREE.Group();
   readonly table = new THREE.Group();
   readonly rails = new THREE.Group();
+  /** Tools on the marver nearest the camera: on a phone they make the lower half a workbench. */
+  readonly tools = new THREE.Group();
+  private readonly jacksMesh: THREE.Mesh;
+  private readonly paddleMesh: THREE.Mesh;
+  private readonly toolShadows: THREE.Mesh[] = [];
   readonly sill = new THREE.Group();
   readonly hemi: THREE.HemisphereLight;
   readonly moon: THREE.DirectionalLight;
@@ -244,7 +315,7 @@ export class Workshop {
   ) {
     scene.add(this.stage);
     this.stage.add(this.room, this.furnace, this.windowGroup, this.bench);
-    scene.add(this.table, this.rails);
+    scene.add(this.table, this.rails, this.tools);
     this.windowGroup.add(this.sill);
 
     // sky: the moonlit room above; ground: the warm floor lit by the furnace. Faces turned to us
@@ -265,6 +336,22 @@ export class Workshop {
     this.buildBench();
     this.buildTable();
     this.buildRails();
+    // tools: dark worked steel that catches the furnace on its edges and a charred cherry paddle,
+    // each on a soft contact shadow so it rests on the marver
+    const toolSteel = new THREE.MeshStandardMaterial({ color: 0x5a5450, roughness: 0.42, metalness: 0.85, map: steelTexture(), envMapIntensity: 0.5 });
+    this.jacksMesh = new THREE.Mesh(jacksGeometry(), toolSteel);
+    this.jacksMesh.scale.setScalar(0.8);
+    const paddleWood = woodTexture();
+    paddleWood.repeat.set(0.08, 0.3);
+    this.paddleMesh = new THREE.Mesh(paddleGeometry(), new THREE.MeshStandardMaterial({ map: paddleWood, color: 0x6a4630, roughness: 0.8 }));
+    this.tools.add(this.jacksMesh, this.paddleMesh);
+    const shadowMat = new THREE.MeshBasicMaterial({ map: this.sprite, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false });
+    for (let i = 0; i < 2; i++) {
+      const s = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadowMat);
+      s.renderOrder = -1;
+      this.toolShadows.push(s);
+      this.tools.add(s);
+    }
 
     this.tablePool = glowPlane(this.sprite, 0xff7a30, 0);
     this.tablePool.rotation.x = -Math.PI / 2;
@@ -567,6 +654,26 @@ export class Workshop {
   }
 
   /**
+   * Lays the tools on the marver top (world y = tableY) where the shot shows the near steel:
+   * the jacks' tips and the paddle's board in frame, the rest running out of it.
+   */
+  placeTools(tableY: number, jacks: ToolSpot, paddle: ToolSpot): void {
+    this.tools.matrixAutoUpdate = true;
+    const lay = (m: THREE.Object3D, s: ToolSpot, shadow: THREE.Mesh, w: number, l: number, off: number) => {
+      const yaw = Math.atan2(-(s.toward.z - s.at.z), s.toward.x - s.at.x);
+      m.position.set(s.at.x, tableY, s.at.z);
+      m.rotation.set(0, yaw, 0);
+      // the shadow runs under the tool's length
+      shadow.position.set(s.at.x + Math.cos(yaw) * off, tableY + 0.05, s.at.z - Math.sin(yaw) * off);
+      shadow.rotation.set(0, yaw, 0);
+      shadow.scale.set(l, 1, w);
+    };
+    lay(this.jacksMesh, jacks, this.toolShadows[0]!, 5, 24, 10);
+    lay(this.paddleMesh, paddle, this.toolShadows[1]!, 7, 26, 9);
+    this.tools.updateMatrixWorld(true);
+  }
+
+  /**
    * One light, two jobs (every light costs on every surface): the warm bounce of the furnace while
    * you work, the moonlight on the sill once the piece stands there.
    */
@@ -623,7 +730,7 @@ export class Workshop {
 
   /** Marks static meshes so three stops recomputing their matrices every frame. */
   freeze(): void {
-    for (const g of [this.room, this.furnace, this.windowGroup, this.bench, this.table, this.rails])
+    for (const g of [this.room, this.furnace, this.windowGroup, this.bench, this.table, this.rails, this.tools])
       g.traverse((o) => {
         o.updateMatrix();
         o.matrixAutoUpdate = false;
@@ -631,7 +738,7 @@ export class Workshop {
   }
 
   thaw(): void {
-    for (const g of [this.stage, this.room, this.furnace, this.windowGroup, this.bench, this.table, this.rails])
+    for (const g of [this.stage, this.room, this.furnace, this.windowGroup, this.bench, this.table, this.rails, this.tools])
       g.traverse((o) => {
         o.matrixAutoUpdate = true;
       });

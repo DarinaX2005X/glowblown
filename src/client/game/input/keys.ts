@@ -7,6 +7,11 @@ const TILT_KEYS: Record<string, number> = { w: -1, arrowup: -1, s: 1, arrowdown:
 /** While a spin key is held the pipe gets a push this often, ms. */
 const SPIN_EVERY = 140;
 const SPIN_PUSH = 70;
+/**
+ * A held spin key keeps the pipe at a working turn, rad/s, below the speed where the glass flies
+ * open (kernel SPIN_FREE 7.5). Each fresh press still pushes, so tapping spins a saucer open.
+ */
+const HOLD_SPIN = 5.5;
 
 export type KeyHost = {
   /** false while a sheet or the result owns the keyboard. */
@@ -16,6 +21,8 @@ export type KeyHost = {
   onRetry(): void;
   onFireChange(on: boolean): void;
   onStart(kind: 'spin' | 'blow' | 'fire' | 'tilt' | 'marver', power: number): void;
+  /** Current spin of the pipe, rad/s, unsigned. */
+  spinSpeed?(): number;
 };
 
 export class Keys {
@@ -93,7 +100,9 @@ export class Keys {
   tick(nowMs: number): void {
     if (this.spinDir === 0) return;
     if (nowMs >= this.nextSpin) {
-      this.flickAcc += this.spinDir * SPIN_PUSH;
+      // the first push of a press always lands; holding only keeps the working turn
+      const fresh = this.nextSpin === 0;
+      if (fresh || (this.host.spinSpeed?.() ?? 0) < HOLD_SPIN) this.flickAcc += this.spinDir * SPIN_PUSH;
       this.nextSpin = nowMs + SPIN_EVERY;
     }
   }

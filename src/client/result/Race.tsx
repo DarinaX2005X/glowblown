@@ -18,6 +18,8 @@ import { clock, fitPct, kitProfile, REMARK } from './format';
 
 export type RaceWorkshop = {
   setCompanion(c: Companion | null): void;
+  /** Where the rival's piece stands on screen (its own pipe beside yours). */
+  rivalAnchor?(): { x: number; y: number; r: number } | null;
   readonly current: { session: Session | null; order: Order | null; mode: Mode; stage: Stage };
 };
 
@@ -33,6 +35,7 @@ export function Race({ workshop, init }: Props) {
   const [rival, setRival] = useState<GhostResponse | null>(null);
   const [view, setView] = useState<View>({ on: false, armed: false, ended: false, sec: 0 });
   const drawing = useRef<HTMLDivElement>(null);
+  const tag = useRef<HTMLDivElement>(null);
   const shop = useRef(workshop);
   useEffect(() => {
     shop.current = workshop;
@@ -83,10 +86,35 @@ export function Race({ workshop, init }: Props) {
     return () => window.clearInterval(timer);
   }, [rival]);
 
+  // the rival's name rides over their glass in the scene, so the second pipe reads as theirs
+  useEffect(() => {
+    if (!view.on) return;
+    let raf = 0;
+    const follow = () => {
+      raf = requestAnimationFrame(follow);
+      const el = tag.current;
+      const a = shop.current?.rivalAnchor?.() ?? null;
+      if (!el) return;
+      if (!a) {
+        el.style.opacity = '0';
+        return;
+      }
+      el.style.opacity = '';
+      el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y - a.r - 8)}px) translate(-50%, -100%)`;
+    };
+    follow();
+    return () => cancelAnimationFrame(raf);
+  }, [view.on]);
+
   if (!racing || !rival || !view.on) return null;
   const name = rival.kind === 'master' ? 'The master' : `u/${rival.username}`;
   const outcome = rival.outcome === 'intact' ? `${fitPct(rival.matchPm)} in ${clock(rival.timeTicks)}` : REMARK[rival.outcome];
   return (
+    <>
+      <div ref={tag} className="callout af-race__tag" style={{ opacity: 0 }} aria-hidden="true">
+        <b>{name}</b>
+        <span>{!view.armed ? 'waits for your first touch' : view.ended ? 'done' : 'blowing beside you'}</span>
+      </div>
     <aside className="paper af-race" style={{ ['--tilt' as string]: '1.6deg' }} aria-label={`Racing ${name}`}>
       <span className="tape tape--top" aria-hidden="true" />
       <div className="af-race__head">
@@ -105,6 +133,7 @@ export function Race({ workshop, init }: Props) {
         </p>
       </div>
     </aside>
+    </>
   );
 }
 
