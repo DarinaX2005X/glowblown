@@ -121,6 +121,8 @@ export type SkinUniforms = {
   uRimWarm: { value: THREE.Color };
   uRimCool: { value: THREE.Color };
   uBellyGlow: { value: number };
+  /** Light from inside the open mouth, linear HDR. */
+  uMouth: { value: THREE.Vector3 };
 };
 
 export function skinUniforms(map: THREE.Texture): SkinUniforms {
@@ -131,6 +133,7 @@ export function skinUniforms(map: THREE.Texture): SkinUniforms {
     uRimWarm: { value: new THREE.Color(1.0, 0.34, 0.08).multiplyScalar(0.9) },
     uRimCool: { value: new THREE.Color(0.45, 0.6, 1.0).multiplyScalar(0.35) },
     uBellyGlow: { value: 0.06 },
+    uMouth: { value: new THREE.Vector3() },
   };
 }
 
@@ -161,7 +164,8 @@ uniform vec3 uSpotCol[${SPOT_COUNT}];
 uniform float uSpotAsh[${SPOT_COUNT}];
 uniform vec3 uRimWarm;
 uniform vec3 uRimCool;
-uniform float uBellyGlow;`
+uniform float uBellyGlow;
+uniform vec3 uMouth;`
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -177,6 +181,12 @@ uniform float uBellyGlow;`
   vec3 spotAlbedo = mix(vec3(0.95, 0.62, 0.16), vec3(0.3, 0.29, 0.28), uSpotAsh[sid]);
   diffuseColor.rgb = mix(diffuseColor.rgb, spotAlbedo, m);
   totalEmissiveRadiance += uSpotCol[sid] * m;
+  if (vBody.x > 1.5) {
+    // the inside of the mouth (marked by u = 2): dark red, glowing with the fire
+    diffuseColor.rgb = vec3(0.16, 0.025, 0.02);
+    totalEmissiveRadiance = uMouth;
+    m = 1.0;
+  }
   float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
   // a thin rim only: a wide fresnel band turns the black skin grey
   float fr = pow(1.0 - facing, 5.0);
@@ -184,8 +194,62 @@ uniform float uBellyGlow;`
 }`
       );
   };
-  m.customProgramCacheKey = () => 'sal-skin-v1';
+  m.customProgramCacheKey = () => 'sal-skin-v2';
   return m;
+}
+
+/** Both eyes in one material: colour and glow per vertex (gold iris, black pupil, white glint). */
+export function eyeMaterial(): THREE.MeshPhysicalMaterial {
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05 });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aEmit;\nvarying vec3 vEmit;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvEmit = aEmit;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vEmit;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vEmit;');
+  };
+  m.customProgramCacheKey = () => 'sal-eye-v1';
+  return m;
+}
+
+/** Adds constant vertex colour and glow attributes (linear) for the eye batch. */
+export function eyePart(geo: THREE.BufferGeometry, color: THREE.Color, emit: THREE.Color): THREE.BufferGeometry {
+  const n = geo.attributes.position!.count;
+  const c = new Float32Array(n * 3);
+  const e = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    c.set([color.r, color.g, color.b], i * 3);
+    e.set([emit.r, emit.g, emit.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  geo.setAttribute('aEmit', new THREE.BufferAttribute(e, 3));
+  return geo;
+}
+
+/** Both contact shadows (under the body and under the tail) in one texture for one plane. */
+export function contactShadowsTexture(blobs: Array<{ x: number; y: number; rx: number; ry: number; o: number }>): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 192;
+  const g = c.getContext('2d')!;
+  for (const b of blobs) {
+    g.save();
+    g.translate(b.x * c.width, b.y * c.height);
+    g.scale(b.rx * c.width, b.ry * c.height);
+    const grd = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grd.addColorStop(0, `rgba(0,0,0,${0.85 * b.o})`);
+    grd.addColorStop(0.45, `rgba(0,0,0,${0.5 * b.o})`);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    g.beginPath();
+    g.arc(0, 0, 1, 0, Math.PI * 2);
+    g.fill();
+    g.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 /** Adds a constant aBody attribute so a plain mesh can wear the skin material. */

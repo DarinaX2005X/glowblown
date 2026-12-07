@@ -45,21 +45,46 @@ export interface DrawingOpts {
   theme?: 'paper' | 'dark';
   label?: string;
   className?: string;
+  /** Dimension lines in centimetres: the height on the left, the widest diameter under the base. */
+  dims?: boolean;
 }
+
+const cm = (v: number) => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
 
 export function drawingSvg(o: DrawingOpts): string {
   const pad = o.pad ?? 10;
   const ps = [o.order, ...(o.yours ? [o.yours] : [])];
   const rmax = Math.max(...ps.flatMap((p) => p.rings.map((r) => r.r)));
   const len = Math.max(...ps.map((p) => p.length));
-  const s = Math.min((o.width - pad * 2) / (rmax * 2), (o.height - pad * 2) / len);
+  // dimension lines take a margin on both sides (the axis stays centred) and under the base
+  const dx = o.dims ? 22 : 0, dy = o.dims ? 22 : 0;
+  const s = Math.min((o.width - pad * 2 - dx * 2) / (rmax * 2), (o.height - pad * 2 - dy) / len);
   const L = len * s;
   const ink = o.theme === 'dark' ? 'var(--c-text, #f4eee6)' : 'var(--c-ink, #221814)';
   const quiet = o.theme === 'dark' ? 'var(--c-text-quiet, #a0968b)' : 'var(--c-ink-quiet, #5e4c40)';
-  const hot = 'var(--c-hot, #f4691b)';
-  const ox = o.width / 2, oy = (o.height - L) / 2;
+  const hot = o.theme === 'dark' ? 'var(--c-hot, #f4691b)' : 'var(--c-ink-hot, #c2410c)';
+  const ox = o.width / 2, oy = (o.height - dy - L) / 2;
   const sw = o.width < 120 ? 1 : 1.4;
   const parts: string[] = [];
+  if (o.dims) {
+    const R = rmax * s;
+    const xv = -R - 12;
+    const yh = L + 12;
+    const tick = (x: number, y: number) => `<path d="M${f(x - 3)} ${f(y + 3)}L${f(x + 3)} ${f(y - 3)}"/>`;
+    const order = o.order;
+    const widest = order.rings.reduce((a, r) => (r.r > a.r ? r : a), order.rings[0]);
+    const Rw = widest.r * s;
+    parts.push(`<g stroke="${quiet}" stroke-width="0.8" fill="none">
+      <path d="M${f(-order.rings[0].r * s - 2)} 0H${f(xv - 4)}M${f(-order.rings[order.rings.length - 1].r * s - 2)} ${f(order.length * s)}H${f(xv - 4)}"/>
+      <path d="M${f(xv)} 0V${f(order.length * s)}"/>${tick(xv, 0)}${tick(xv, order.length * s)}
+      <path d="M${f(-Rw)} ${f(widest.y * s + 4)}V${f(yh + 4)}M${f(Rw)} ${f(widest.y * s + 4)}V${f(yh + 4)}"/>
+      <path d="M${f(-Rw)} ${f(yh)}H${f(Rw)}"/>${tick(-Rw, yh)}${tick(Rw, yh)}
+    </g>`);
+    const label = (x: number, y: number, t: string, rot = 0) =>
+      `<text x="${f(x)}" y="${f(y)}" ${rot ? `transform="rotate(${rot} ${f(x)} ${f(y)})"` : ''} text-anchor="middle" dominant-baseline="central" font-family="var(--font)" font-size="10" font-weight="700" fill="${ink}" paint-order="stroke" stroke="var(--c-paper-shop, #e2d4b9)" stroke-width="4">${t}</text>`;
+    parts.push(label(xv, (order.length * s) / 2, `${cm(order.length)} cm`, -90));
+    parts.push(label(0, yh, `${cm(widest.r * 2)} cm`));
+  }
   parts.push(`<path d="M0 ${f(-pad * 0.6)}V${f(L + pad * 0.6)}" stroke="${quiet}" stroke-width="${sw * 0.7}" stroke-dasharray="${o.width < 120 ? '5 2 1 2' : '12 3 2 3'}" fill="none"/>`);
   if (!o.yours) {
     parts.push(`<path d="${section(o.order, s, 1)}" fill="${ink}"/>`);

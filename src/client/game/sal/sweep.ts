@@ -52,8 +52,8 @@ export class Sweep {
   readonly tangents: THREE.Vector3[];
   readonly ups: THREE.Vector3[];
   readonly rights: THREE.Vector3[];
-  private pos: Float32Array;
-  private nrm: Float32Array;
+  readonly pos: Float32Array;
+  readonly nrm: Float32Array;
   private cosA: Float32Array;
   private sinA: Float32Array;
   private avgR: Float32Array;

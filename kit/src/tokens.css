@@ -9,6 +9,14 @@
   font-stretch: 75% 100%;
   font-display: swap;
 }
+/* The shop's hand: marker on masking tape and on the order form. OFL, latin, axes wght INFM BNCE SPAC. */
+@font-face {
+  font-family: "Shantell";
+  src: url("/fonts/ShantellSans-Latin-Variable.woff2") format("woff2-variations"),
+       url("/fonts/ShantellSans-Latin-Variable.woff2") format("woff2");
+  font-weight: 300 800;
+  font-display: swap;
+}
 /* Metric-close fallback so late font load does not shift the layout. */
 @font-face {
   font-family: "Bricolage Fallback";
@@ -62,10 +70,18 @@
   --c-text: var(--ash-50);
   --c-text-2: var(--ash-300);
   --c-text-quiet: var(--ash-500);
-  --c-paper: var(--paper-100);           /* the work order ticket */
+  --c-paper: var(--paper-100);           /* the work order on a lit kit page */
   --c-paper-edge: var(--paper-200);
+  /* paper as it hangs in the shop at night: dimmer than the glass, warmer toward the furnace */
+  --c-paper-shop: #e2d4b9;
+  --c-paper-shade: #d3c3a3;              /* quiet ink still 4.6:1 here */
+  --c-paper-rule: rgb(34 24 20 / 0.32);  /* printed rules of the form */
+  --c-tape: rgb(222 206 164 / 0.9);      /* masking tape */
+  --c-tape-edge: rgb(150 128 84 / 0.55);
   --c-ink: var(--ink-900);
   --c-ink-quiet: var(--ink-600);
+  --c-ink-hot: #c2410c;                  /* the player's piece traced on paper (a drawing fill, 3.5:1; never text) */
+  --c-line: rgb(244 238 230 / 0.78);     /* the drafting line drawn over the workshop: ghost, gestures, breath */
 
   --c-hot: var(--glow-900);              /* ACCENT: molten = act now / you / today */
   --c-hot-core: var(--glow-1100);
@@ -93,6 +109,12 @@
   --t-note: 520 12px/1.3 var(--font);
   --t-button: 660 16px/1 var(--font);
   --t-figure: 720 22px/1 var(--font);     /* small scores and times: clock, row fit, ticket fit; 82% width, tabular */
+  /* the hand: what people write (the order's name, names on tape, the master's marks). Only on paper and tape. */
+  --font-hand: "Shantell", "Segoe Print", "Bradley Hand", var(--font);
+  --hand-axes: "INFM" 1, "BNCE" 0.35;
+  --t-hand-xl: 640 clamp(40px, 6cqi, 64px)/0.95 var(--font-hand);
+  --t-hand: 580 24px/1.1 var(--font-hand);
+  --t-hand-s: 540 18px/1.15 var(--font-hand);
   --wdth-display: 78%;
   --wdth-title: 90%;
   --wdth-note: 88%;

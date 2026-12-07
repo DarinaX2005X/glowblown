@@ -20,6 +20,12 @@ a { color: inherit; }
 .t-body { font: var(--t-body); }
 .t-label { font: var(--t-label); }
 .t-note { font: var(--t-note); font-stretch: var(--wdth-note); }
+/* the hand: only on paper and tape, always in ink */
+.t-hand-xl { font: var(--t-hand-xl); }
+.t-hand { font: var(--t-hand); }
+.t-hand-s { font: var(--t-hand-s); }
+/* after the shorthand, which resets the axes */
+.t-hand-xl, .t-hand, .t-hand-s { font-variation-settings: var(--hand-axes); color: var(--c-ink); letter-spacing: 0; }
 .num { font-variant-numeric: tabular-nums; }
 .q2 { color: var(--c-text-2); }
 .q3 { color: var(--c-text-quiet); }

@@ -30,4 +30,41 @@ export const icon = {
   again: (l?: string) => wrap('<path d="M5 12a7 7 0 1 0 2.1-5"/><path d="M5 4.5V9h4.5"/>', l),
 };
 
+/** Signs of the day's techniques, printed on the work order. Same family as the icons. */
+export const technique = {
+  // a bubble blown on the pipe end, hollow inside
+  breath: () => wrap('<path d="M2.5 12h5.5"/><circle cx="14.5" cy="12" r="6.5"/><path d="M11.5 12a3 3 0 0 1 3-3"/>'),
+  // the pipe axis with a turn wrapped around it
+  spin: () => wrap('<path d="M2.5 12h19"/><path d="M9.5 6.8c-3 .9-3 9.5 0 10.4"/><path d="M14.5 17.2c3-.9 3-9.5 0-10.4"/><path d="M12.6 5.6l1.9 1.2-1.2 1.8"/>'),
+  // Sal's fire
+  fire: () => icon.reheat(),
+  // jaws closing on a neck
+  jacks: () => wrap('<path d="M3 6.5c3.5.4 6 2.6 8.2 4.8"/><path d="M3 17.5c3.5-.4 6-2.6 8.2-4.8"/><path d="M14 9.2c2.2.6 4.5.2 7-1.7M14 14.8c2.2-.6 4.5-.2 7 1.7"/>'),
+  // the pipe tipping its end down
+  tilt: () => wrap('<path d="M3 5.5l9.5 6"/><circle cx="16" cy="14.5" r="4"/><path d="M20.5 5a8 8 0 0 1 1 5.5"/><path d="M19.6 9.1l1.9 1.4 1.3-1.9"/>'),
+  // the piece rolled on the steel table
+  marver: () => wrap('<path d="M2.5 19.5h19"/><circle cx="12" cy="13.5" r="5"/><path d="M12 13.5h.01"/>'),
+};
+export type TechniqueKey = keyof typeof technique;
+export const TECHNIQUE_NAME: Record<TechniqueKey, string> = {
+  breath: 'Blow',
+  spin: 'Spin',
+  fire: "Sal's fire",
+  jacks: 'Jacks',
+  tilt: 'Tilt',
+  marver: 'Marver',
+};
+
+/** The shop's mark (the drop on its pipe in half section), inline so it takes the ink colour. */
+export const shopMark = () =>
+  '<svg viewBox="0 0 64 64" aria-hidden="true" fill="currentColor"><path d="M27 0H37V24H27Z"/><path d="M32 22A20 20 0 0 0 32 62Z"/><path d="M32 22A20 20 0 0 1 32 62V52A10 10 0 0 0 32 32Z"/></svg>';
+
+/** Marks made by hand with the marker: a tick, a cross, a loose ring around a sign. Fixed paths. */
+export const hand = {
+  tick: () => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12.8c1.5 1.2 2.9 3 4.4 5.4C11 12.2 15.1 7.2 21.5 3"/></svg>',
+  cross: () => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><path d="M6 6.2c3.6 4 8 8.4 12.4 12.2M18.2 5.6C14.2 9.6 10 14 5.8 18.6"/></svg>',
+  ring: () => '<svg class="ring" viewBox="0 0 36 34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M24.5 4.2C16 1.6 4.2 5.2 3 15.4c-1 8.4 7.6 14.6 16 14.2 8.2-.4 14.6-6.4 13.8-14C32 8.4 26 4.4 18.6 4.8"/></svg>',
+  underline: () => '<svg viewBox="0 0 120 10" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2 6.5C30 3.6 70 3 118 5.2"/></svg>',
+};
+
 export type IconName = keyof typeof icon;

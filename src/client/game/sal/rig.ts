@@ -10,7 +10,23 @@ import * as THREE from 'three';
 import { workshopAudio } from '../../audio';
 import { Fire } from './fire';
 import { heatAmount, heatLinear } from './heat';
-import { CHARGE_ORDER, LIMB_SPOT, LIMB_U0, SPOTS, SPOT_COUNT, BODY_U, contactShadowTexture, plainBody, skinMaterial, skinUniforms, spotTexture, type SkinUniforms } from './skin';
+import { Batch, matrixIn, type Part } from './batch';
+import {
+  CHARGE_ORDER,
+  LIMB_SPOT,
+  LIMB_U0,
+  SPOTS,
+  SPOT_COUNT,
+  BODY_U,
+  contactShadowsTexture,
+  eyeMaterial,
+  eyePart,
+  plainBody,
+  skinMaterial,
+  skinUniforms,
+  spotTexture,
+  type SkinUniforms,
+} from './skin';
 import { Spring, clamp01, drift, smooth } from './spring';
 import { Sweep, layoutRings } from './sweep';
 import type { Sal, SalContext, SalEvent, SalGesture, SalGlass } from './types';
@@ -63,10 +79,10 @@ class Leg {
   to = V();
   restOff = V();
   step = -1;
-  foot = new THREE.Group();
-  toes: THREE.Mesh[] = [];
+  foot = new THREE.Object3D();
+  palm = new THREE.Object3D();
+  toes: THREE.Object3D[] = [];
   sweep: Sweep;
-  mesh: THREE.Mesh;
   ctrl = [V(), V(), V(), V(), V()];
   ups = [V().set(0, 1, 0), V().set(0, 1, 0), V().set(0, 1, 0), V().set(0, 1, 0), V().set(0, 1, 0)];
   w: Float32Array;
@@ -81,17 +97,11 @@ class Leg {
     readonly l1: number,
     readonly l2: number,
     rings: number,
-    sides: number,
-    mat: THREE.Material,
-    toeGeo: THREE.BufferGeometry,
-    palmGeo: THREE.BufferGeometry
+    sides: number
   ) {
     const rest = [V().set(0, 0, 0), V().set(0, 0, 1), V().set(0, 0, 2), V().set(0, 0, 3), V().set(0, 0, 3.6)];
     const lay = layoutRings(rest, rings);
     this.sweep = new Sweep(lay, sides, (i) => LIMB_U0 + (1 - LIMB_U0) * (i / (rings - 1)));
-    this.mesh = new THREE.Mesh(this.sweep.geometry, mat);
-    this.mesh.frustumCulled = false;
-    this.mesh.castShadow = true;
     this.w = new Float32Array(rings);
     this.ht = new Float32Array(rings);
     this.hb = new Float32Array(rings);
@@ -103,12 +113,9 @@ class Leg {
       this.ht[i] = r * 0.95;
       this.hb[i] = r;
     }
-    const palm = new THREE.Mesh(palmGeo, mat);
-    palm.castShadow = true;
-    this.foot.add(palm);
+    this.foot.add(this.palm);
     for (let k = 0; k < (front ? 4 : 5); k++) {
-      const t = new THREE.Mesh(toeGeo, mat);
-      t.castShadow = true;
+      const t = new THREE.Object3D();
       this.toes.push(t);
       this.foot.add(t);
     }
@@ -122,14 +129,18 @@ export class SalRig implements Sal {
   private headGroup = new THREE.Group();
   private jaw = new THREE.Group();
   private sweep: Sweep;
-  private bodyMesh: THREE.Mesh;
   private legs: Leg[] = [];
   private skin: SkinUniforms;
   private mat: THREE.MeshPhysicalMaterial;
-  private eyeMats: THREE.Material[] = [];
-  private eyes: { socket: THREE.Group; ball: THREE.Group; lid: THREE.Mesh; pupil: THREE.Mesh; side: number }[] = [];
-  private mouthMat: THREE.MeshBasicMaterial;
-  private shadowMats: THREE.MeshBasicMaterial[] = [];
+  private eyeMat: THREE.MeshPhysicalMaterial;
+  private eyes: { socket: THREE.Object3D; ball: THREE.Object3D; lid: THREE.Object3D; pupil: THREE.Object3D; iris: THREE.Object3D; glint: THREE.Object3D; side: number }[] = [];
+  private jawObj = new THREE.Object3D();
+  private mouthObj = new THREE.Object3D();
+  private shadowMat: THREE.MeshBasicMaterial;
+  /** The whole skin (body, legs, feet, toes, lids, jaw, mouth) is one draw call; the eyes are another. */
+  private skinBatch: Batch;
+  private eyeBatch: Batch;
+  private parts: Array<{ part: Part; obj: THREE.Object3D | null; sweep: Sweep | null; batch: Batch }> = [];
   private fire: Fire;
   private disposables: Array<{ dispose(): void }> = [];
 
@@ -268,18 +279,13 @@ export class SalRig implements Sal {
     this.w = new Float32Array(D.rings);
     this.ht = new Float32Array(D.rings);
     this.hb = new Float32Array(D.rings);
-    this.bodyMesh = new THREE.Mesh(this.sweep.geometry, this.mat);
-    this.bodyMesh.frustumCulled = false;
-    this.bodyMesh.castShadow = true;
-    this.rig.add(this.bodyMesh);
-
-    // legs
-    const toeGeo = plainBody(new THREE.SphereGeometry(0.33, 10, 8));
-    const palmGeo = plainBody(new THREE.SphereGeometry(1, 14, 10).scale(0.8, 0.34, 0.92).translate(0, 0.04, 0.3));
+    // legs (posed as objects, drawn inside the skin batch)
+    const toeGeo = plainBody(new THREE.SphereGeometry(0.33, 7, 5));
+    const palmGeo = plainBody(new THREE.SphereGeometry(1, 12, 8).scale(0.8, 0.34, 0.92).translate(0, 0.04, 0.3));
     this.disposables.push(toeGeo, palmGeo);
     const mk = (side: 1 | -1, front: boolean) => {
-      const leg = new Leg(side, front, front ? 2.7 : 2.2, front ? 2.6 : 2.1, D.legRings, D.legSides, this.mat, toeGeo, palmGeo);
-      this.rig.add(leg.mesh, leg.foot);
+      const leg = new Leg(side, front, front ? 2.7 : 2.2, front ? 2.6 : 2.1, D.legRings, D.legSides);
+      this.rig.add(leg.foot);
       this.disposables.push(leg.sweep);
       leg.plant.copy(this.footRest(leg, this.tmp));
       this.legs.push(leg);
@@ -291,67 +297,85 @@ export class SalRig implements Sal {
 
     // head: eyes, lids, jaw, mouth
     this.rig.add(this.headGroup);
-    const ballGeo = new THREE.SphereGeometry(0.86, 22, 16);
-    const pupilGeo = new THREE.SphereGeometry(0.5, 18, 12).scale(1, 1, 0.4);
-    const lidGeo = plainBody(new THREE.SphereGeometry(0.95, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2));
-    const glintGeo = new THREE.SphereGeometry(0.12, 8, 6);
+    const lin = (hex: string, k = 1) => new THREE.Color(hex).multiplyScalar(k);
+    const ballGeo = eyePart(new THREE.SphereGeometry(0.86, 18, 12), lin('#c98a2c'), lin('#ff9a3c', 0.42));
+    const pupilGeo = eyePart(new THREE.SphereGeometry(0.5, 14, 8).scale(1, 1, 0.4), lin('#050303'), new THREE.Color(0, 0, 0));
+    const glintGeo = eyePart(new THREE.SphereGeometry(0.12, 6, 4), new THREE.Color(1, 1, 1), new THREE.Color(2.2, 2.3, 2.6));
+    const lidGeo = plainBody(new THREE.SphereGeometry(0.95, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2));
     this.disposables.push(ballGeo, pupilGeo, lidGeo, glintGeo);
-    const irisMat = new THREE.MeshPhysicalMaterial({
-      color: new THREE.Color('#c98a2c'),
-      emissive: new THREE.Color('#ff9a3c'),
-      emissiveIntensity: 0.42,
-      roughness: 0.2,
-      clearcoat: 1,
-      clearcoatRoughness: 0.05,
-    });
-    const pupilMat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color('#050303'), roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.04 });
-    const glintMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 2.3, 2.6), toneMapped: false });
-    this.eyeMats.push(irisMat, pupilMat, glintMat);
     for (const side of [1, -1]) {
-      const socket = new THREE.Group();
+      const socket = new THREE.Object3D();
       socket.position.set(side * 1.58, 1.05, 0.95);
-      const ball = new THREE.Group();
-      const iris = new THREE.Mesh(ballGeo, irisMat);
-      const pupil = new THREE.Mesh(pupilGeo, pupilMat);
+      const ball = new THREE.Object3D();
+      const iris = new THREE.Object3D();
+      const pupil = new THREE.Object3D();
       pupil.position.z = 0.7;
       ball.add(iris, pupil);
-      const lid = new THREE.Mesh(lidGeo, this.mat);
-      lid.castShadow = true;
-      const glint = new THREE.Mesh(glintGeo, glintMat);
+      const lid = new THREE.Object3D();
+      const glint = new THREE.Object3D();
       glint.position.set(-0.28 * side + 0.12, 0.42, 0.7).normalize().multiplyScalar(0.8);
       socket.add(ball, lid, glint);
       this.headGroup.add(socket);
-      this.eyes.push({ socket, ball, lid, pupil, side });
+      this.eyes.push({ socket, ball, lid, pupil, iris, glint, side });
     }
-    const jawGeo = plainBody(new THREE.SphereGeometry(1, 22, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(2.3, 0.95, 2.65), [0.81, 0.0]);
-    const mouthGeo = new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2).scale(2.2, 1, 2.55);
+    const jawGeo = plainBody(new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2).scale(2.3, 0.95, 2.65), [0.81, 0.0]);
+    const mouthGeo = plainBody(new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2).scale(2.2, 1, 2.55), [2, 0.5]);
     this.disposables.push(jawGeo, mouthGeo);
-    const jawMesh = new THREE.Mesh(jawGeo, this.mat);
-    jawMesh.castShadow = true;
-    jawMesh.position.set(0, 0, 1.85);
-    this.mouthMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.16, 0.025, 0.02) });
-    const mouth = new THREE.Mesh(mouthGeo, this.mouthMat);
-    mouth.position.set(0, 0.01, 1.85);
-    this.jaw.add(jawMesh, mouth);
+    this.jawObj.position.set(0, 0, 1.85);
+    this.mouthObj.position.set(0, 0.01, 1.85);
+    this.jaw.add(this.jawObj, this.mouthObj);
     this.jaw.position.set(0, -0.5, -1.15);
     this.headGroup.add(this.jaw);
 
-    // contact shadow on the seat
-    const shTex = contactShadowTexture();
+    // batches: every skin part into one buffer, both eyes into another
+    const count = (g: THREE.BufferGeometry) => g.attributes.position!.count;
+    const legVerts = this.legs.reduce((s, l) => s + count(l.sweep.geometry) + count(palmGeo) + l.toes.length * count(toeGeo), 0);
+    this.skinBatch = new Batch(count(this.sweep.geometry) + legVerts + 2 * count(lidGeo) + count(jawGeo) + count(mouthGeo), [['aBody', 2]]);
+    const sb = this.skinBatch;
+    const rigid = (batch: Batch, geo: THREE.BufferGeometry, obj: THREE.Object3D) => this.parts.push({ part: batch.add(geo), obj, sweep: null, batch });
+    this.parts.push({ part: sb.add(this.sweep.geometry), obj: null, sweep: this.sweep, batch: sb });
+    for (const leg of this.legs) {
+      this.parts.push({ part: sb.add(leg.sweep.geometry), obj: null, sweep: leg.sweep, batch: sb });
+      rigid(sb, palmGeo, leg.palm);
+      for (const toe of leg.toes) rigid(sb, toeGeo, toe);
+    }
+    for (const e of this.eyes) rigid(sb, lidGeo, e.lid);
+    rigid(sb, jawGeo, this.jawObj);
+    rigid(sb, mouthGeo, this.mouthObj);
+    sb.finish();
+    this.eyeBatch = new Batch(2 * (count(ballGeo) + count(pupilGeo) + count(glintGeo)), [
+      ['color', 3],
+      ['aEmit', 3],
+    ]);
+    for (const e of this.eyes) {
+      rigid(this.eyeBatch, ballGeo, e.iris);
+      rigid(this.eyeBatch, pupilGeo, e.pupil);
+      rigid(this.eyeBatch, glintGeo, e.glint);
+    }
+    this.eyeBatch.finish();
+    this.disposables.push(sb, this.eyeBatch);
+    const skinMesh = new THREE.Mesh(sb.geometry, this.mat);
+    skinMesh.frustumCulled = false;
+    skinMesh.castShadow = true;
+    this.eyeMat = eyeMaterial();
+    this.disposables.push(this.eyeMat);
+    const eyeMesh = new THREE.Mesh(this.eyeBatch.geometry, this.eyeMat);
+    eyeMesh.frustumCulled = false;
+    this.rig.add(skinMesh, eyeMesh);
+
+    // contact shadows on the seat (under the body and under the tail), one plane
+    const shTex = contactShadowsTexture([
+      { x: 0.478, y: 0.611, rx: 0.478, ry: 0.389, o: 1 },
+      { x: 0.609, y: 0.25, rx: 0.391, ry: 0.25, o: 0.67 },
+    ]);
     this.disposables.push(shTex);
-    const shGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const shGeo = new THREE.PlaneGeometry(11.5, 18).rotateX(-Math.PI / 2);
     this.disposables.push(shGeo);
-    const mkShadow = (x: number, z: number, sx: number, sz: number, o: number) => {
-      const m = new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, opacity: o, color: 0x000000 });
-      this.shadowMats.push(m);
-      const s = new THREE.Mesh(shGeo, m);
-      s.position.set(x, 0.04, z);
-      s.scale.set(sx, 1, sz);
-      s.renderOrder = -1;
-      this.rig.add(s);
-    };
-    mkShadow(0, 0.5, 11, 14, 0.75);
-    mkShadow(1.5, -6, 9, 9, 0.5);
+    this.shadowMat = new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, opacity: 0.75, color: 0x000000 });
+    const shadow = new THREE.Mesh(shGeo, this.shadowMat);
+    shadow.position.set(0.25, 0.04, -1.5);
+    shadow.renderOrder = -1;
+    this.rig.add(shadow);
 
     // touch shell: generous, invisible, follows the body
     const shellGeo = new THREE.SphereGeometry(1, 12, 8);
@@ -531,9 +555,7 @@ export class SalRig implements Sal {
     this.fire.group.removeFromParent();
     this.ctx.fireLight.intensity = 0;
     for (const d of this.disposables) d.dispose();
-    for (const m of this.eyeMats) m.dispose();
-    for (const m of this.shadowMats) m.dispose();
-    this.mouthMat.dispose();
+    this.shadowMat.dispose();
   }
 
   // ------------------------------------------------------------------ fire
@@ -908,6 +930,7 @@ export class SalRig implements Sal {
     this.layoutTail();
     this.buildSkin(br);
     this.stepLegs(dt, paws);
+    this.writeBatches();
 
     // spots
     this.spots(dt, br, spotBoost, spotWave, throb, t);
@@ -929,15 +952,24 @@ export class SalRig implements Sal {
       this.glassM,
       this.fireState === 'celebrate' ? 0 : this.glassR,
       firing || (this.fireState === 'celebrate' && this.fireT > 0.12 && this.fireT < 0.6),
-      this.fireState === 'sputter' && this.fireT > 0.12 && this.fireT < 0.5,
-      this.ctx.camera
+      this.fireState === 'sputter' && this.fireT > 0.12 && this.fireT < 0.5
     );
     // the mouth glows deep red inside, the flame itself carries the brightness
     const mg = Math.max(this.fire.level * 1.1, this.fireState === 'inhale' ? 0.5 : 0);
-    this.mouthMat.color.setRGB(0.16 + mg, 0.025 + mg * 0.2, 0.02 + mg * 0.04);
+    this.skin.uMouth.value.set(0.08 + mg, 0.012 + mg * 0.2, 0.01 + mg * 0.04);
     this.skin.uBellyGlow.value = 0.05 + this.fire.level * 0.05 + (this.mood === 'sad' ? -0.04 : 0);
 
     this.body.updateMatrixWorld(true);
+  }
+
+  /** Copies the posed sweeps and places the rigid parts into the two batches (two draw calls). */
+  private writeBatches() {
+    for (const p of this.parts) {
+      if (p.sweep) p.batch.copy(p.part, p.sweep.pos, p.sweep.nrm);
+      else if (p.obj) p.batch.place(p.part, matrixIn(p.obj, this.rig, this.m4));
+    }
+    this.skinBatch.commit();
+    this.eyeBatch.commit();
   }
 
   // ------------------------------------------------------------------ behaviour helpers

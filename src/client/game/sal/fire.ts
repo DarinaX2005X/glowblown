@@ -1,6 +1,8 @@
 // Sal's fire: a flickering tongue from the mouth to the glass, licks of flame that hit the glass
 // and wrap around it before rising, a light that warms the glass and the bench, and grey smoke
 // when Sal is out of breath. Everything lives in the mount's space (cm).
+// Two draw calls at most: the tongue, and one particle system for flames, smoke and the splash
+// of light on the glass (premultiplied blending: flames add light, smoke covers it).
 
 import * as THREE from 'three';
 
@@ -23,114 +25,32 @@ void main(){
   vCol = aCol;
 }`;
 
-const flameFrag = /* glsl */ `
+// rgb: light the particle adds (already faded); a: how much of what is behind it covers (smoke)
+const pointsFrag = /* glsl */ `
 varying vec4 vCol;
 void main(){
   vec2 p = gl_PointCoord * 2.0 - 1.0;
   float d = dot(p, p);
   if (d > 1.0) discard;
-  float a = 1.0 - d; a *= a;
-  gl_FragColor = vec4(vCol.rgb * a * vCol.a, 1.0);
+  float m = 1.0 - d; m *= m;
+  gl_FragColor = vec4(vCol.rgb * m, vCol.a * m);
 }`;
 
-const smokeFrag = /* glsl */ `
-varying vec4 vCol;
-void main(){
-  vec2 p = gl_PointCoord * 2.0 - 1.0;
-  float d = dot(p, p);
-  if (d > 1.0) discard;
-  float a = (1.0 - d) * vCol.a;
-  gl_FragColor = vec4(vCol.rgb, a);
-}`;
+type P = { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number; smoke: boolean };
 
-type P = { p: THREE.Vector3; v: THREE.Vector3; age: number; life: number; size: number; seed: number };
-
-class Pool {
-  readonly points: THREE.Points;
-  readonly list: P[] = [];
-  private pos: Float32Array;
-  private col: Float32Array;
-  private siz: Float32Array;
-  readonly mat: THREE.ShaderMaterial;
-  constructor(
-    readonly max: number,
-    frag: string,
-    additive: boolean
-  ) {
-    this.pos = new Float32Array(max * 3);
-    this.col = new Float32Array(max * 4);
-    this.siz = new Float32Array(max);
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    g.setAttribute('aSize', new THREE.BufferAttribute(this.siz, 1).setUsage(THREE.DynamicDrawUsage));
-    g.setDrawRange(0, 0);
-    this.mat = new THREE.ShaderMaterial({
-      vertexShader: pointsVert,
-      fragmentShader: frag,
-      uniforms: { uViewH: { value: 800 } },
-      transparent: true,
-      depthWrite: false,
-      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    });
-    this.points = new THREE.Points(g, this.mat);
-    this.points.frustumCulled = false;
-    const size = new THREE.Vector2();
-    this.points.onBeforeRender = (renderer) => {
-      const rt = renderer.getRenderTarget();
-      this.mat.uniforms.uViewH!.value = rt ? rt.height : renderer.getDrawingBufferSize(size).y;
-    };
-  }
-  private free: P[] = [];
-  spawn(p: THREE.Vector3, v: THREE.Vector3, life: number, size: number) {
-    if (this.list.length >= this.max) return;
-    const q = this.free.pop();
-    if (q) {
-      q.p.copy(p);
-      q.v.copy(v);
-      q.age = 0;
-      q.life = life;
-      q.size = size;
-      q.seed = Math.random();
-      this.list.push(q);
-    } else this.list.push({ p: p.clone(), v: v.clone(), age: 0, life, size, seed: Math.random() });
-  }
-  /** Removes particle i by swapping in the last one (callers iterate from the end). */
-  kill(i: number) {
-    const last = this.list.pop()!;
-    if (i < this.list.length) {
-      this.free.push(this.list[i]!);
-      this.list[i] = last;
-    } else this.free.push(last);
-  }
-  write(colour: (q: P, k: number, out: Float32Array, o: number) => number) {
-    let n = 0;
-    for (const q of this.list) {
-      const k = q.age / q.life;
-      this.pos[n * 3] = q.p.x;
-      this.pos[n * 3 + 1] = q.p.y;
-      this.pos[n * 3 + 2] = q.p.z;
-      this.siz[n] = colour(q, k, this.col, n * 4);
-      n++;
-    }
-    const g = this.points.geometry;
-    g.setDrawRange(0, n);
-    for (const k of ['position', 'aCol', 'aSize']) (g.attributes[k] as THREE.BufferAttribute).needsUpdate = true;
-  }
-  dispose() {
-    this.points.geometry.dispose();
-    this.mat.dispose();
-  }
-}
+const MAX = 320;
 
 export class Fire {
   readonly group = new THREE.Group();
-  private flames: Pool;
-  private smoke: Pool;
+  private points: THREE.Points;
+  private pmat: THREE.ShaderMaterial;
+  private list: P[] = [];
+  private free: P[] = [];
+  private pos = new Float32Array((MAX + 1) * 3);
+  private col = new Float32Array((MAX + 1) * 4);
+  private siz = new Float32Array(MAX + 1);
   private tongue: THREE.Mesh;
   private tongueMat: THREE.ShaderMaterial;
-  private flare: THREE.Mesh;
-  private flareMat: THREE.MeshBasicMaterial;
   private emitAcc = 0;
   private smokeAcc = 0;
   private time = 0;
@@ -151,10 +71,31 @@ export class Fire {
     private light: THREE.PointLight,
     private lightMax: number
   ) {
-    this.flames = new Pool(260, flameFrag, true);
-    this.smoke = new Pool(60, smokeFrag, false);
-    this.smoke.points.renderOrder = 2;
-    this.group.add(this.flames.points, this.smoke.points);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aSize', new THREE.BufferAttribute(this.siz, 1).setUsage(THREE.DynamicDrawUsage));
+    g.setDrawRange(0, 0);
+    this.pmat = new THREE.ShaderMaterial({
+      vertexShader: pointsVert,
+      fragmentShader: pointsFrag,
+      uniforms: { uViewH: { value: 800 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    this.points = new THREE.Points(g, this.pmat);
+    this.points.frustumCulled = false;
+    this.points.visible = false;
+    const size = new THREE.Vector2();
+    this.points.onBeforeRender = (renderer) => {
+      const rt = renderer.getRenderTarget();
+      this.pmat.uniforms.uViewH!.value = rt ? rt.height : renderer.getDrawingBufferSize(size).y;
+    };
+    this.group.add(this.points);
 
     // the tongue: an open cone from the mouth (y = 0) to the glass (y = 1)
     const geo = new THREE.CylinderGeometry(1, 0.16, 1, 18, 10, true);
@@ -206,37 +147,36 @@ export class Fire {
     this.tongue.frustumCulled = false;
     this.tongue.visible = false;
     this.group.add(this.tongue);
+  }
 
-    // a soft splash of light where the flame meets the glass
-    const c = document.createElement('canvas');
-    c.width = c.height = 64;
-    const g = c.getContext('2d')!;
-    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-    grd.addColorStop(0, 'rgba(255,255,255,1)');
-    grd.addColorStop(0.3, 'rgba(255,255,255,0.35)');
-    grd.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grd;
-    g.fillRect(0, 0, 64, 64);
-    const tex = new THREE.CanvasTexture(c);
-    this.flareMat = new THREE.MeshBasicMaterial({
-      map: tex,
-      color: new THREE.Color(2.4, 0.9, 0.25),
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      toneMapped: false,
-    });
-    this.flare = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.flareMat);
-    this.flare.frustumCulled = false;
-    this.flare.visible = false;
-    this.group.add(this.flare);
+  private spawn(p: THREE.Vector3, v: THREE.Vector3, life: number, size: number, smoke: boolean) {
+    if (this.list.length >= MAX) return;
+    const q = this.free.pop();
+    if (q) {
+      q.p.copy(p);
+      q.v.copy(v);
+      q.age = 0;
+      q.life = life;
+      q.size = size;
+      q.smoke = smoke;
+      this.list.push(q);
+    } else this.list.push({ p: p.clone(), v: v.clone(), age: 0, life, size, smoke });
+  }
+
+  /** Removes particle i by swapping in the last one (the loop runs from the end). */
+  private kill(i: number) {
+    const last = this.list.pop()!;
+    if (i < this.list.length) {
+      this.free.push(this.list[i]!);
+      this.list[i] = last;
+    } else this.free.push(last);
   }
 
   /**
    * from: mouth, to: aim point, glass: centre and radius to wrap around (radius 0 = free flame),
-   * on: whether the stream is fed this frame, camera for the flare billboard.
+   * on: whether the stream is fed this frame.
    */
-  update(dt: number, from: THREE.Vector3, to: THREE.Vector3, glassC: THREE.Vector3, glassR: number, on: boolean, smokeOn: boolean, camera: THREE.Camera) {
+  update(dt: number, from: THREE.Vector3, to: THREE.Vector3, glassC: THREE.Vector3, glassR: number, on: boolean, smokeOn: boolean) {
     this.time += dt;
     this.level += ((on ? 1 : 0) - this.level) * (1 - Math.exp(-dt * (on ? 18 : 10)));
     if (this.level < 0.002) this.level = 0;
@@ -264,7 +204,7 @@ export class Fire {
           .addScaledVector(this.up2, (Math.random() - 0.5) * spread * 2)
           .normalize()
           .multiplyScalar(speed * (0.8 + Math.random() * 0.4));
-        this.flames.spawn(this.tmp, this.tmp2, dist / speed + 0.25 + Math.random() * 0.35, 0.8 + Math.random() * Math.random() * 2.2);
+        this.spawn(this.tmp, this.tmp2, dist / speed + 0.25 + Math.random() * 0.35, 0.8 + Math.random() * Math.random() * 2.2, false);
       }
     }
     if (smokeOn) {
@@ -272,17 +212,23 @@ export class Fire {
       while (this.smokeAcc >= 1) {
         this.smokeAcc -= 1;
         this.tmp2.copy(this.dir).multiplyScalar(6 + Math.random() * 6).add(this.tmp.set((Math.random() - 0.5) * 3, 4 + Math.random() * 4, (Math.random() - 0.5) * 3));
-        this.smoke.spawn(from, this.tmp2, 1.1 + Math.random() * 0.8, 1.0 + Math.random() * 0.6);
+        this.spawn(from, this.tmp2, 1.1 + Math.random() * 0.8, 1.0 + Math.random() * 0.6, true);
       }
     }
 
-    // move flame licks; they hit the glass and slide around it, then rise
-    const list = this.flames.list;
+    // move: flame licks hit the glass and slide around it, then rise; smoke drifts up
+    const list = this.list;
     for (let i = list.length - 1; i >= 0; i--) {
       const q = list[i]!;
       q.age += dt;
       if (q.age >= q.life) {
-        this.flames.kill(i);
+        this.kill(i);
+        continue;
+      }
+      if (q.smoke) {
+        q.v.y += 6 * dt;
+        q.v.multiplyScalar(1 - 1.2 * dt);
+        q.p.addScaledVector(q.v, dt);
         continue;
       }
       q.v.y += 38 * dt; // buoyancy
@@ -302,42 +248,56 @@ export class Fire {
         }
       }
     }
-    this.flames.write((q, k, out, o) => {
-      // yellow at the mouth, orange, deep red, gone
-      const a = k < 0.25 ? k / 0.25 : 1;
-      const r = 3.0 - 0.7 * a - 1.4 * Math.max(0, k - 0.45);
-      const g = 1.7 - 1.15 * a - 0.5 * Math.max(0, k - 0.45);
-      const b = 0.42 - 0.38 * a;
-      const fade = (1 - k) * (1 - k) * Math.min(1, q.age * 25) * (0.55 + 0.45 * this.level);
-      out[o] = Math.max(0, r);
-      out[o + 1] = Math.max(0, g);
-      out[o + 2] = Math.max(0, b);
-      out[o + 3] = fade * 0.55;
-      return q.size * (0.6 + 1.6 * k);
-    });
 
-    const sl = this.smoke.list;
-    for (let i = sl.length - 1; i >= 0; i--) {
-      const q = sl[i]!;
-      q.age += dt;
-      if (q.age >= q.life) {
-        this.smoke.kill(i);
-        continue;
+    // write the particle buffer
+    const L = this.level;
+    let n = 0;
+    for (const q of list) {
+      const k = q.age / q.life;
+      const o3 = n * 3;
+      const o4 = n * 4;
+      this.pos[o3] = q.p.x;
+      this.pos[o3 + 1] = q.p.y;
+      this.pos[o3 + 2] = q.p.z;
+      if (q.smoke) {
+        const a = Math.sin(Math.PI * Math.min(1, k * 1.4)) * 0.42;
+        this.col[o4] = 0.09 * a;
+        this.col[o4 + 1] = 0.085 * a;
+        this.col[o4 + 2] = 0.085 * a;
+        this.col[o4 + 3] = a;
+        this.siz[n] = q.size * (1 + 3 * k);
+      } else {
+        // yellow at the mouth, orange, deep red, gone
+        const a = k < 0.25 ? k / 0.25 : 1;
+        const fade = (1 - k) * (1 - k) * Math.min(1, q.age * 25) * (0.55 + 0.45 * L) * 0.55;
+        this.col[o4] = Math.max(0, 3.0 - 0.7 * a - 1.4 * Math.max(0, k - 0.45)) * fade;
+        this.col[o4 + 1] = Math.max(0, 1.7 - 1.15 * a - 0.5 * Math.max(0, k - 0.45)) * fade;
+        this.col[o4 + 2] = Math.max(0, 0.42 - 0.38 * a) * fade;
+        this.col[o4 + 3] = 0;
+        this.siz[n] = q.size * (0.6 + 1.6 * k);
       }
-      q.v.y += 6 * dt;
-      q.v.multiplyScalar(1 - 1.2 * dt);
-      q.p.addScaledVector(q.v, dt);
+      n++;
     }
-    this.smoke.write((q, k, out, o) => {
-      out[o] = 0.09;
-      out[o + 1] = 0.085;
-      out[o + 2] = 0.085;
-      out[o + 3] = Math.sin(Math.PI * Math.min(1, k * 1.4)) * 0.42;
-      return q.size * (1 + 3 * k);
-    });
+    // the splash of light where the flame meets the glass, as one big soft point
+    if (L > 0.01 && glassR > 0) {
+      this.tmp.copy(to).addScaledVector(this.dir, -glassR * 0.85);
+      this.pos[n * 3] = this.tmp.x;
+      this.pos[n * 3 + 1] = this.tmp.y;
+      this.pos[n * 3 + 2] = this.tmp.z;
+      const f = L * 0.8;
+      this.col[n * 4] = 2.4 * f;
+      this.col[n * 4 + 1] = 0.9 * f;
+      this.col[n * 4 + 2] = 0.25 * f;
+      this.col[n * 4 + 3] = 0;
+      this.siz[n] = glassR * 3.2 * (0.85 + 0.15 * Math.sin(this.time * 31));
+      n++;
+    }
+    const g = this.points.geometry;
+    g.setDrawRange(0, n);
+    this.points.visible = n > 0;
+    if (n > 0) for (const k of ['position', 'aCol', 'aSize']) (g.attributes[k] as THREE.BufferAttribute).needsUpdate = true;
 
     // the tongue
-    const L = this.level;
     this.tongue.visible = L > 0.01;
     if (this.tongue.visible) {
       const len = Math.max(0.5, dist - glassR * 0.55);
@@ -348,16 +308,6 @@ export class Fire {
       this.tongue.scale.set(rad, len * (0.55 + 0.45 * Math.min(1, this.reach * 9 + (on ? 0 : 1))), rad);
       this.tongueMat.uniforms.uTime!.value = this.time;
       this.tongueMat.uniforms.uLevel!.value = L;
-    }
-    this.flare.visible = L > 0.01 && glassR > 0;
-    if (this.flare.visible) {
-      this.flare.position.copy(to).addScaledVector(this.dir, -glassR * 0.85);
-      this.flare.quaternion.copy(camera.quaternion);
-      this.group.parent?.getWorldQuaternion(this.q);
-      this.flare.quaternion.premultiply(this.q.invert());
-      const s = glassR * 3.2 * (0.85 + 0.15 * Math.sin(this.time * 31));
-      this.flare.scale.set(s, s, s);
-      this.flareMat.opacity = L * 0.8;
     }
 
     // light on the glass, the bench and Sal's face
@@ -372,17 +322,10 @@ export class Fire {
     this.light.color.setRGB(1, 0.55 + 0.06 * Math.sin(this.time * 19), 0.22);
   }
 
-  get active(): boolean {
-    return this.level > 0 || this.flames.list.length > 0 || this.smoke.list.length > 0;
-  }
-
   dispose() {
-    this.flames.dispose();
-    this.smoke.dispose();
+    this.points.geometry.dispose();
+    this.pmat.dispose();
     this.tongue.geometry.dispose();
     this.tongueMat.dispose();
-    this.flare.geometry.dispose();
-    this.flareMat.map?.dispose();
-    this.flareMat.dispose();
   }
 }
