@@ -136,6 +136,7 @@ uniform float uRefract;
 uniform float uAbsorb;
 uniform float uMaxT;
 uniform float uMaxR;
+uniform float uAlpha;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vObj;
@@ -267,7 +268,8 @@ void main() {
     float k = max(line, ring * 0.85);
     col = mix(col, vec3(0.95, 0.97, 1.0) * 1.6 + env * 0.5, k * 0.9);
   }
-  gl_FragColor = vec4(col, 1.0);
+  // (a rival's piece in a race is the same glass drawn see-through; the player's own is opaque)
+  gl_FragColor = vec4(col, uAlpha);
 }
 `;
 
@@ -404,6 +406,7 @@ export class GlassMesh {
         uAbsorb: { value: 0.3 },
         uMaxT: { value: 0 },
         uMaxR: { value: 2 },
+        uAlpha: { value: 1 },
       },
     });
     this.innerMat = new THREE.ShaderMaterial({

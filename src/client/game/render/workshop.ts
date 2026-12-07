@@ -251,7 +251,7 @@ export class Workshop {
     // get a little of both, so nothing that faces the camera goes to dead navy
     this.hemi = new THREE.HemisphereLight(0x34302e, 0x3a2214, 1.8);
     scene.add(this.hemi);
-    this.moon = new THREE.DirectionalLight(0x8fb4ff, 0.65);
+    this.moon = new THREE.DirectionalLight(0x8fb4ff, 0.5);
     scene.add(this.moon, this.moon.target);
     this.furnaceLight = new THREE.PointLight(0xff7a30, FURNACE_I, 0, 1.35);
     scene.add(this.furnaceLight);
@@ -398,12 +398,13 @@ export class Workshop {
     // the sill: a deep wooden ledge where finished pieces cool and stand
     const wood = woodTexture();
     wood.repeat.set(2, 1);
+    // the ledge is level with the bottom of the panes (it swallows the lower frame bar): a piece
+    // standing on it has the bright night sky right behind it, not a black bar
     const sillMesh = new THREE.Mesh(new THREE.BoxGeometry(w * 2 + 70, 3, 22), new THREE.MeshStandardMaterial({ map: wood, color: 0xb08a68, roughness: 0.65 }));
-    sillMesh.position.set(0, -h - t - 1.5, 9);
+    sillMesh.position.set(0, -h - 1.5, 9);
     this.windowGroup.add(sillMesh);
-    // today's piece stands in front of the middle of the left pane, not the mullion: through clear
-    // glass you must see the bright night sky, not a black bar
-    this.sillTop.set(-w * 0.5, -h - t, 10);
+    // today's piece stands in front of the middle of the left pane, not the mullion
+    this.sillTop.set(-w * 0.5, -h, 11);
     // a few finished pieces on the sill, catching the moon
     const tints = ['#7fd8b8', '#6f93ff', '#cdeee2'];
     const geos = shelfPieces();
@@ -411,7 +412,7 @@ export class Workshop {
     const xs = [-w - 14, -w - 34, w + 16];
     geos.forEach((g, i) => {
       const m = new THREE.Mesh(g, coldGlassMaterial(this.room3, new THREE.Color(tints[i]!).convertSRGBToLinear()));
-      m.position.set(xs[i]!, -h - t, 12 + (i % 2) * 4);
+      m.position.set(xs[i]!, -h, 12 + (i % 2) * 4);
       m.renderOrder = 1;
       this.sill.add(m);
     });
@@ -442,7 +443,7 @@ export class Workshop {
     steelTex.repeat.set(1.4, 1.4);
     const top = new THREE.Mesh(
       new THREE.BoxGeometry(TABLE_X, 3, TABLE_Z),
-      new THREE.MeshStandardMaterial({ map: steelTex, color: 0x5a4c42, roughness: 0.66, metalness: 0.55, envMapIntensity: 0.28 })
+      new THREE.MeshStandardMaterial({ map: steelTex, color: 0x6a5a4e, roughness: 0.68, metalness: 0.4, envMapIntensity: 0.16 })
     );
     top.name = 'marverTop';
     top.position.y = -1.5;

@@ -45,6 +45,13 @@ export type Scene = {
   toSill(): Promise<void>;
   /** Resolves when the end of the attempt has played out (cooling, crack, shards, fall). */
   whenSettled(): Promise<Outcome>;
+  /**
+   * A race: the rival's run drawn as a see-through piece on its own pipe just behind the player's.
+   * The view is read every frame (pass the companion's live view once); null removes it.
+   */
+  setRival(view: SimView | null): void;
+  /** Where the rival's piece is on screen (for a name tag), or null when there is none. */
+  rivalAnchor(): Anchor | null;
   readonly sal: Sal | null;
   setTier(tier: Tier): void;
   /** Resolution step within the tier's pixel budget (quality.ts SCALE_STEPS; 0 = full). */
@@ -168,6 +175,28 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   const ghost = new Ghost(room);
   ghost.group.traverse((o) => o.layers.set(LAYER_OVER));
   pipeGroup.add(ghost.group);
+
+  // the rival in a race: the same glass, see-through, on a faint pipe just behind the player's
+  const rival = new GlassMesh(envRT.texture, pipeline.rtRefr.texture, room);
+  for (const k of ['uScene', 'uRes', 'uView'] as const) rival.outerMat.uniforms[k] = glass.outerMat.uniforms[k]!;
+  rival.outerMat.uniforms['uAlpha']!.value = 0.5;
+  rival.outerMat.transparent = true;
+  rival.outerMat.depthWrite = false;
+  rival.outer.layers.set(LAYER_GLASS);
+  rival.inner.visible = false;
+  const rivalGroup = new THREE.Group();
+  const rivalSpin = new THREE.Group();
+  rivalGroup.add(rivalSpin);
+  rivalSpin.add(rival.group);
+  const rivalPipe = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.9, 0.9, 120, 10, 1).rotateZ(Math.PI / 2).translate(-60.5, 0, 0),
+    new THREE.MeshBasicMaterial({ color: 0x8a8480, transparent: true, opacity: 0.22, depthWrite: false })
+  );
+  rivalGroup.add(rivalPipe);
+  rivalGroup.visible = false;
+  scene.add(rivalGroup);
+  let rivalView: SimView | null = null;
+  const rivalFrame = createFrame();
 
   const steel = new THREE.MeshStandardMaterial({ color: 0x8a8480, roughness: 0.42, metalness: 0.9 });
   const pipe = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 170, 16, 1), steel);
@@ -412,7 +441,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     cubeCam.position.set(6, 0, 0);
     scene.updateMatrixWorld();
     cubeCam.updateMatrixWorld(true);
-    const hidden = [tiltPivot, fx.embers, fx.sparks, fx.shards, caustic.group, sillPiece];
+    const hidden = [tiltPivot, fx.embers, fx.sparks, fx.shards, caustic.group, sillPiece, rivalGroup];
     const was = hidden.map((o) => o.visible);
     hidden.forEach((o) => (o.visible = false));
     cubeCam.update(renderer, scene);
@@ -493,6 +522,37 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     look.canes = o.stripes ? o.stripes.count : 0;
     if (o.stripes) look.caneColor.set(GLASS_COLOR[o.stripes.color] ?? GLASS_COLOR.cobalt).convertSRGBToLinear();
     glass.setLook(look);
+    rival.setLook(look);
+  }
+
+  function setRival(v: SimView | null): void {
+    rivalView = v;
+    if (!v) rivalGroup.visible = false;
+  }
+
+  /** The rival's piece follows its own run, on its pipe behind and above the player's. */
+  function updateRival(): void {
+    const show = !!rivalView && !sill && !onSill && tiltPivot.visible;
+    rivalGroup.visible = show;
+    if (!show || !rivalView) return;
+    readSim(rivalView, rivalFrame);
+    if (rivalFrame.n >= 2) rival.update(rivalFrame);
+    rival.setCool(rivalFrame.outcome ? 1 : 0);
+    rival.group.visible = rivalFrame.outcome !== 'burst' && rivalFrame.outcome !== 'dropped';
+    rivalSpin.rotation.x = -rivalFrame.angle;
+    const { R } = subject();
+    const tall = camera.aspect < 0.8;
+    const back = Math.max(R * (tall ? 3 : 2.4), 10);
+    const right = tall ? R * 0.45 + 1 : R * 1.5 + 3;
+    // away from the camera and to the furnace side: beside the player's piece on screen, smaller,
+    // never over the order slip in the top-left corner
+    rivalGroup.position.set(
+      -Math.sin(shot.yaw) * back + Math.cos(shot.yaw) * right,
+      R * 0.35 + 1,
+      -Math.cos(shot.yaw) * back - Math.sin(shot.yaw) * right
+    );
+    rivalGroup.rotation.set(0, 0, -Math.min(rivalFrame.tilt, 0.6));
+    rivalGroup.updateMatrixWorld(true);
   }
 
   function reset(o: Order): void {
@@ -710,12 +770,44 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const grow = new THREE.Vector3(Math.max(0, 6 - size.x), Math.max(0, 8 - size.y), Math.max(0, 6 - size.z)).multiplyScalar(0.5);
     box.min.sub(new THREE.Vector3(grow.x, 0, grow.z));
     box.max.add(new THREE.Vector3(grow.x, grow.y * 2, grow.z));
+    // Sal sits beside it and stays in the picture
+    if (sal) {
+      const spot = salSillSpot();
+      const s = salMount.scale.x;
+      box.expandByPoint(spot.clone().add(new THREE.Vector3(0, 13 * s, 0)));
+      box.expandByPoint(spot);
+    }
     const c = box.getCenter(new THREE.Vector3());
     const cs: THREE.Vector3[] = [];
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) cs.push(new THREE.Vector3(x, y, z));
     const cam = camera.clone();
     solveFraming(cam, s, c, cs, outPos);
     outQ.copy(orientation(s.yaw, s.pitch));
+  }
+
+  /**
+   * Sal comes along to the sill and sits by the finished piece, on the side the result sheet leaves
+   * free (a phone's sheet covers the bottom, a desktop's the right). reset() puts him back on the
+   * bench through layout().
+   */
+  function salSillSpot(): THREE.Vector3 {
+    const base = ws.sillPoint(new THREE.Vector3());
+    const wr = (room['uWinRight']!.value as THREE.Vector3).clone().setY(0).normalize();
+    const toCam = new THREE.Vector3(Math.sin(shot.yaw), 0, Math.cos(shot.yaw));
+    const side = camera.aspect < 0.8 ? 1 : -1;
+    return base.addScaledVector(wr, side * (glass.maxR + 9 * salMount.scale.x + 3)).addScaledVector(toCam, 2);
+  }
+
+  function salToSill(): void {
+    if (!sal) return;
+    const base = ws.sillPoint(new THREE.Vector3());
+    const toCam = new THREE.Vector3(Math.sin(shot.yaw), 0, Math.cos(shot.yaw));
+    const pos = salSillSpot();
+    salMount.position.copy(pos);
+    const toPiece = base.clone().sub(pos).setY(0).normalize();
+    const look = toPiece.multiplyScalar(0.45).add(toCam.clone().multiplyScalar(0.55)).normalize();
+    salMount.rotation.set(0, Math.atan2(look.z, -look.x), 0);
+    salMount.updateMatrixWorld(true);
   }
 
   function placeSillCamera(snap: boolean): void {
@@ -728,6 +820,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     }
     const m = sillPose();
     m.decompose(sillPiece.position, sillPiece.quaternion, sillPiece.scale);
+    salToSill();
   }
 
   function toSill(): Promise<void> {
@@ -803,6 +896,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
       camera.quaternion.copy(sill.toQ);
       camera.updateMatrixWorld(true);
       sillPose().decompose(sillPiece.position, sillPiece.quaternion, sillPiece.scale);
+      salToSill();
       const done = sill.resolve;
       sill = null;
       done();
@@ -860,6 +954,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
 
     updateEnd(dt);
     updateSill(dt);
+    updateRival();
     // one matrix update for the whole frame (things placed after this follow a frame later)
     scene.updateMatrixWorld();
 
@@ -961,6 +1056,10 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
       if (glassVisible) {
         camera.layers.set(LAYER_GLASS);
         renderer.render(glass.outer, camera);
+      }
+      if (rivalGroup.visible && rival.group.visible) {
+        camera.layers.set(LAYER_GLASS);
+        renderer.render(rival.outer, camera);
       }
       if (ghost.group.visible && ghost.mesh.visible) {
         camera.layers.set(LAYER_OVER);
@@ -1152,6 +1251,14 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     }
   }
 
+  function rivalAnchor(): Anchor | null {
+    if (lastW === 0 || !rivalGroup.visible) return null;
+    camera.updateMatrixWorld(true);
+    const c = rival.group.localToWorld(rival.center.clone());
+    const s = toScreen(c);
+    return { x: s.x, y: s.y, r: projectedRadius(c, Math.max(rival.maxR, rival.length * 0.5, 2)) };
+  }
+
   function whenSettled(): Promise<Outcome> {
     if (end && end.settled) return Promise.resolve(end.kind);
     return new Promise((resolve) => settleWaiters.push(resolve));
@@ -1163,6 +1270,9 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     gpuTimer.dispose();
     sal?.dispose();
     glass.dispose();
+    rival.dispose();
+    rivalPipe.geometry.dispose();
+    (rivalPipe.material as THREE.Material).dispose();
     ghost.dispose();
     fx.dispose();
     caustic.dispose();
@@ -1238,7 +1348,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   }
 
   // internals for the render lab and screenshot scripts (not part of the contract)
-  const debug = { camera, scene, ws, glass, ghost, fx, pipeline, salMount, tiltPivot, layout, sillPiece };
+  const debug = { camera, scene, ws, glass, ghost, fx, pipeline, salMount, tiltPivot, layout, sillPiece, rival, rivalGroup };
 
   return {
     _debug: debug,
@@ -1249,6 +1359,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     reset,
     toSill,
     whenSettled,
+    setRival,
+    rivalAnchor,
     get sal() {
       return sal;
     },
