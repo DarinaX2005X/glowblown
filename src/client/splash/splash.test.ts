@@ -82,6 +82,26 @@ describe('feed post layout', () => {
   });
 });
 
+describe('Sal in the feed post', () => {
+  it('stands whole in the frame and shows over the order on every full-height post', () => {
+    for (const [w, h] of SIZES.filter(([, hh]) => hh === 512)) {
+      for (const p of PIECES) {
+        const L = layout(w, h, 'shop', p);
+        const sal = L.sal!;
+        // his body fills the crop inside a margin of about an eighth on each side
+        const top = sal.y + sal.h * 0.12;
+        const bottom = sal.y + sal.h * 0.88;
+        expect(sal.x + sal.w * 0.12, `${w}x${h}`).toBeGreaterThanOrEqual(0);
+        expect(sal.x + sal.w * 0.88, `${w}x${h}`).toBeLessThanOrEqual(w);
+        expect(top).toBeGreaterThanOrEqual(0);
+        // over a paper across the foot he shows at least a quarter of the post high
+        const shown = L.across ? Math.min(bottom, L.sheet.y) - top : bottom - top;
+        expect(shown, `${w}x${h} ${JSON.stringify(sal)} ${JSON.stringify(L.sheet)}`).toBeGreaterThanOrEqual(h * 0.25);
+      }
+    }
+  });
+});
+
 describe('the loop', () => {
   it('starts from a hot drop, ends as cold glass, and wraps without a jump', () => {
     const start = beat('order', 0.9);

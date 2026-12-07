@@ -15,7 +15,7 @@ import { parsePostData, readExtras, type DailyExtras, type PostNote } from '../.
 import { decodeProfile } from '../../shared/sim/codec';
 import { GLASS_INFO, type Outcome, type Technique } from '../../shared/sim/types';
 import { api, isError } from '../lib/api';
-import { familyOf, layout, type Layout, type Mode, type Rect } from './layout';
+import { familyOf, layout, shopBackdrop, type Layout, type Mode, type Rect } from './layout';
 import { fromQuant, gather, maxRadius, toKit, type Shape } from './profile';
 import { Scene } from './Scene';
 import { Drawing, Letterhead, Paper, Signs, Stub, Tag, Tape } from './Sheet';
@@ -26,7 +26,7 @@ import type { Loop } from './timeline';
 if (typeof window !== 'undefined' && window.innerWidth > 0 && window.innerHeight > 0) {
   const early = new Image();
   early.decoding = 'async';
-  early.src = `/splash/workshop-${familyOf(window.innerWidth, window.innerHeight)}.webp`;
+  early.src = shopBackdrop(familyOf(window.innerWidth, window.innerHeight));
 }
 
 const pct = (pm: number) => Math.round(pm / 10);
@@ -52,7 +52,7 @@ function nameSize(title: string, width: number, oneLine: boolean): number {
   const longest = Math.max(4, ...title.split(/[\s-]+/).map((w) => w.length));
   const px = Math.max(22, Math.min(40, Math.floor(width / (longest * 0.6) / 2) * 2));
   if (!oneLine) return px;
-  const line = Math.floor(width / (title.length * 0.6) / 2) * 2;
+  const line = Math.floor(width / (title.length * 0.66) / 2) * 2;
   return line >= 24 ? Math.min(px, line) : px;
 }
 
@@ -105,6 +105,8 @@ function Splash() {
   const size = useSize(host);
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [board, setBoard] = useState<LeaderboardResponse | null>(null);
+  // the order's paper as laid out (its height with the tape above it): the scene is placed over it
+  const [paperH, setPaperH] = useState<number | null>(null);
 
   useEffect(() => {
     if (!post) return;
@@ -146,8 +148,29 @@ function Splash() {
       view.loop === 'order'
         ? { len: Math.max(view.piece.len, g.len), r: Math.max(maxRadius(view.piece), maxRadius(g)) }
         : { len: view.piece.len, r: maxRadius(view.piece) };
-    return layout(size.w, size.h, view.mode, pieceSize);
-  }, [size, view]);
+    return layout(size.w, size.h, view.mode, pieceSize, paperH ?? undefined);
+  }, [size, view, paperH]);
+
+  // measured before the first paint, and again when the paper changes size (the hand font arrives
+  // late): if the paper is not as tall as the layout guessed, the scene is placed over the real one
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (!el || !L || (L.mode !== 'shop' && !L.across)) return;
+    const paper = el.querySelector('.sp-order');
+    if (!paper) return;
+    const measure = () => {
+      const base = el.getBoundingClientRect().top;
+      let top = paper.getBoundingClientRect().top;
+      const tag = el.querySelector('.sp-count');
+      if (tag) top = Math.min(top, tag.getBoundingClientRect().top);
+      const need = Math.ceil(L.sheet.y + L.sheet.h - (top - base));
+      setPaperH((h) => (h !== null && Math.abs(need - h) <= 2 ? h : need));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(paper);
+    return () => ro.disconnect();
+  }, [L]);
 
   if (!post || !target) {
     return (
@@ -288,18 +311,19 @@ function Papers({ post, extras, L, preview, board, target, piece }: PapersProps)
   const players = post.kind === 'commission' ? (preview?.commission?.players ?? null) : (preview?.players ?? null);
   const count = post.kind === 'commission' ? (players === null ? null : players === 0 ? 'Nobody answered yet' : `${players} answered`) : countLine(players, isToday);
   const note = post.kind === 'daily' ? extras.note : undefined;
-  const tall = L.family === 'tall';
+  const tall = L.across;
   return (
     <>
-      <Paper box={box} postH={L.h} tilt={-1.2} tapes={count ? [tall ? 'tr' : 'tl'] : ['tl', 'tr']} label={`Work order No. ${no}: ${post.title}`} cls="sp-order">
+      <Paper box={box} postH={L.h} tilt={-1.2} tapes={tall ? (count && d !== 'xs' ? [] : ['top']) : count ? ['tl'] : ['tl', 'tr']} label={`Work order No. ${no}: ${post.title}`} cls="sp-order">
         <Letterhead no={no} />
         {/* how many blew it today, in marker on the tape that holds the order's corner (on a narrow
-            post the left one: Sal sits on the bench above the right) */}
-        {count && <Tag text={count} small r={tall ? -4 : 4} cls={`sp-count${tall ? ' sp-count--l' : ''}`} />}
+            post the left one: Sal sits on the bench above the right, the number stays clear) */}
+        {count && d !== 'xs' && <Tag text={count} small r={tall ? -4 : 4} cls={`sp-count${tall ? ' sp-count--l' : ''}`} />}
         <div className="order__body">
           <div className="field">
-            <span className="field__label">{by ? `Ordered by u/${by}` : 'Form'}</span>
-            <h2 className="order__name" style={{ fontSize: nameSize(post.title, box.w - 24 - (d === 'm' ? drawW + 12 : 0), L.family === 'tall') }}>
+            {/* the smallest paper keeps only the name and the stub */}
+            {d !== 'xs' && <span className="field__label">{by ? `Ordered by u/${by}` : 'Form'}</span>}
+            <h2 className="order__name" style={{ fontSize: nameSize(post.title, box.w - 24 - (d === 'm' ? drawW + 12 : 0), L.across) }}>
               {post.title}
             </h2>
           </div>

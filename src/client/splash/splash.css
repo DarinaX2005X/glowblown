@@ -41,7 +41,7 @@
 .sp-order .order__name { overflow-wrap: normal; }
 .sp-order .order__body { grid-template-columns: minmax(0, 1fr) auto; }
 .sp-mark { display: inline-flex; }
-.sp-count { position: absolute; z-index: 3; top: -12px; right: calc(var(--s-4) * -1); max-width: 96%; }
+.sp-count { position: absolute; z-index: 3; top: -20px; right: calc(var(--s-4) * -1); max-width: 96%; }
 .sp-count--l { right: auto; left: calc(var(--s-3) * -1); }
 .sp-row { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: end; }
 .sp-row > .field { flex: 1 1 150px; }

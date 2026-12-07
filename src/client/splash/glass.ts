@@ -136,10 +136,12 @@ void main(){
     vec2 q = p - bend;
     behind = (bg(q + vec2(bl, 0.0)) + bg(q - vec2(bl, 0.0)) + bg(q + vec2(0.0, bl)) + bg(q - vec2(0.0, bl))) * 0.25;
   }
-  float pathA = min(path, 1.6) + 0.25 * max(path - 1.6, 0.0);
-  vec3 absorb = exp(-pathA * (vec3(1.0) - uTint) * (0.8 + uBody * 3.5) * 0.55);
+  // a blown wall is thin: most of the light passes, tinted by the sort; the colour deepens where the
+  // path is long (the edge, a thick base), never to black
+  float pathA = min(path, 1.2) + 0.15 * max(path - 1.2, 0.0);
+  vec3 absorb = exp(-pathA * (vec3(1.0) - uTint) * (0.35 + uBody * 2.2) * 0.55);
   // the edge darker: there the light inside the wall is mostly reflected away from the eye
-  vec3 trans = behind * absorb * 1.12 * mix(1.0, 0.4, pow(1.0 - cosT, 2.0));
+  vec3 trans = behind * absorb * 1.22 * mix(1.0, 0.45, pow(1.0 - cosT, 2.5));
   // opal: milky, light scatters inside instead of passing
   float opal = smoothstep(0.45, 0.6, uBody);
   trans = mix(trans, (vec3(0.30, 0.31, 0.36) + behind * 0.5) * uTint * (0.75 + 0.35 * cosT), opal * 0.8);
@@ -152,14 +154,14 @@ void main(){
   // glass), a softer warm one from the furnace on the other side, a thin line on the silhouette
   vec3 Wn = normalize(vec3(-0.5, -0.62, 0.6));
   float glint = pane(n, Wn, vec2(0.17, 0.23));
-  col += mix(vec3(0.82, 0.9, 1.0) * 1.15, vec3(1.0, 0.97, 0.92) * 1.6, hot) * glint;
+  col += mix(vec3(0.82, 0.9, 1.0) * 1.15, vec3(1.0, 0.97, 0.92) * 1.25, hot) * glint;
   float glint2 = pane(vec3(-n.x, -n.y, n.z), Wn, vec2(0.32, 0.13));
   col += vec3(1.0, 0.6, 0.3) * glint2 * mix(0.22, 0.45, hot);
   float edgeL = pow(1.0 - cosT, 7.0);
   col += mix(env * 0.9 + vec3(0.06, 0.08, 0.08), vec3(1.0, 0.82, 0.62) * 1.1, hot) * edgeL;
   // cold: the edge is greener and lighter where the light runs inside the wall
   float band = smoothstep(0.45, 0.85, 1.0 - cosT) * (1.0 - smoothstep(0.9, 0.99, 1.0 - cosT));
-  col += uTint * vec3(0.55, 1.0, 0.8) * band * 0.16 * (1.0 - hot) * (1.0 - opal);
+  col += uTint * vec3(0.55, 1.0, 0.8) * band * 0.22 * (1.0 - hot) * (1.0 - opal);
   // the window's light gathered by the curve and thrown out low on the far side, inside the glass
   float focus = smoothstep(0.35, 0.95, dot(normalize(n.xy + vec2(0.0001)), normalize(vec2(0.55, 0.6)))) * smoothstep(0.15, 0.75, 1.0 - cosT);
   col += mix(uTint, vec3(1.0), 0.35) * focus * 0.16 * (1.0 - hot);

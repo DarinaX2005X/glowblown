@@ -30,6 +30,8 @@ export type Layout = {
   sheet: Rect;
   /** The customer's note slip, when there is room for one. */
   note: Rect | null;
+  /** The order's paper runs across the foot of the post (a narrow post), under Sal and the drop. */
+  across: boolean;
   /** How much the paper can hold: xs only the name and the stub, s adds the glass, m adds the drawing and signs. */
   density: 'xs' | 's' | 'm';
 };
@@ -40,11 +42,23 @@ export type PieceSize = { len: number; r: number };
 export function familyOf(w: number, h: number): Family {
   const a = w / h;
   if (a >= 1.6) return 'wide';
-  if (a >= 1.0) return 'square';
+  // a square post stacks the scene over the order like a tall one: it takes the tall frame
+  if (a >= 1.1) return 'square';
   return 'tall';
 }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+/** The shop as the feed post frames it: its own frame where the bake has one, else the game's shot. */
+function postShop(family: Family) {
+  const bake = BAKED[family];
+  return 'post' in bake ? bake.post : bake.shop;
+}
+
+/** The backdrop of the shop for a post of this family (asked for before the post mounts). */
+export function shopBackdrop(family: Family): string {
+  return 'post' in BAKED[family] ? `/splash/workshop-post-${family}.webp` : `/splash/workshop-${family}.webp`;
+}
 
 /** Scale and offset so the image covers the post and `focus` lands as close as possible to `want`. */
 function place(imgW: number, imgH: number, w: number, h: number, focus: Pt, want: Pt, zoom = 1) {
@@ -61,49 +75,64 @@ function densityFor(sheet: Rect, cap: Layout['density']): Layout['density'] {
   return order[Math.min(order.indexOf(fits), order.indexOf(cap))] ?? 'xs';
 }
 
-/** Height the order's paper takes at the foot of a post (letterhead, name, glass, signs, stub). */
-function paperFor(family: Family, density: Layout['density']): number {
-  if (family === 'tall') return density === 'm' ? 236 : density === 's' ? 170 : 124;
+/** Height the order's paper takes (letterhead, name, glass, signs, stub, the count's tape above). */
+function paperFor(across: boolean, density: Layout['density']): number {
+  if (across) return density === 'm' ? 236 : density === 's' ? 196 : 158;
   return density === 'm' ? 200 : density === 's' ? 158 : 124;
 }
 
 const intersects =(a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layout {
+/**
+ * `paperH`: the order's paper as the post measured it (its height from the bottom of its box to the
+ * top of its tape), so the scene above it is placed by the real paper. Without it an estimate is
+ * used; the paper's contents (density) never depend on it, so measuring settles in one pass.
+ */
+export function layout(w: number, h: number, mode: Mode, size: PieceSize, paperH?: number): Layout {
   const family = familyOf(w, h);
   const bake = BAKED[family];
   const pad = w < 360 ? 10 : 14;
   const density: Layout['density'] = h < 360 ? (w < 360 ? 'xs' : 's') : 'm';
 
   if (mode === 'shop') {
-    const shop = bake.shop;
+    const shop = postShop(family);
     const tip0 = { x: shop.axis[0][0], y: shop.axis[0][1] };
-    const tall = family === 'tall';
     const sb = shop.salBox;
     const s0 = Math.max(w / bake.w, h / bake.h);
-    const paperNeed = paperFor(family, density);
     let scale: number;
     let ox: number;
     let oy: number;
-    if (tall) {
-      // Sal is the face of a narrow post: he sits under the drop, about a third of the post high,
-      // whole on the bench, his feet a little behind the top edge of the order across the foot
-      const paperTop = h - pad - paperNeed;
-      const down = sb.y + sb.h * 0.9 - tip0.y;
-      const across = sb.x + sb.w - tip0.x;
-      const s = Math.max(s0, Math.min((0.34 * h) / sb.h, (w - pad * 2) / across, (paperTop - pad - h * 0.08) / down));
-      const tipX = Math.max(pad + 8, (w - across * s) / 2);
-      const tipY = paperTop - down * s;
-      scale = s;
-      ox = clamp(tipX - tip0.x * s, w - bake.w * s, 0);
-      oy = clamp(tipY - tip0.y * s, h - bake.h * s, 0);
-    } else {
-      // the camera comes closer than the game's working shot: the pipe end on the left third,
-      // Sal whole at the right edge, the drop as large as that allows
+    // the camera comes closer than the game's working shot: the pipe end on the left third,
+    // Sal whole at the right edge, the drop as large as that allows
+    {
       const want = { x: w * (family === 'wide' ? 0.4 : 0.38), y: h * (family === 'wide' ? 0.4 : 0.37) };
       const span = sb.x + sb.w - tip0.x;
       const zoom = clamp((w - pad - want.x) / span / s0, 1, 1.6);
       ({ scale, ox, oy } = place(bake.w, bake.h, w, h, tip0, want, zoom));
+    }
+    // a narrow post has no room beside the pipe: the order runs across the foot there
+    // (a short post keeps the order beside the pipe a little longer: across, it would take the height)
+    const across = family === 'tall' || tip0.x * scale + ox - pad - 4 < (h < 400 ? 170 : 200);
+    const estimate = paperFor(across, density);
+    const paperNeed = Math.max(110, Math.min(h * 0.62, paperH ?? estimate));
+    if (across) {
+      // Sal is the face of a narrow post: he sits under the drop, his box near a third of the post high,
+      // whole on the bench, his feet a little behind the top edge of the order across the foot
+      const paperTop = h - pad - paperNeed;
+      const down = sb.y + sb.h * 0.9 - tip0.y;
+      const span = sb.x + sb.w - tip0.x;
+      const s = Math.max(s0, Math.min((0.3 * h) / sb.h, (w - pad * 2) / span, (paperTop - pad - h * 0.1) / down));
+      const tipX = Math.max(pad + 8, (w - span * s) / 2);
+      const tipY = paperTop - down * s;
+      const sx = clamp(tipX - tip0.x * s, w - bake.w * s, 0);
+      const sy = clamp(tipY - tip0.y * s, h - bake.h * s, 0);
+      // a short wide post has no height for both: there the drop keeps its place and Sal looks
+      // over the paper's edge
+      if (tip0.y * s + sy >= pad + h * 0.06) {
+        scale = s;
+        ox = sx;
+        oy = sy;
+      }
     }
     const P = (x: number, y: number): Pt => ({ x: x * scale + ox, y: y * scale + oy });
     const mouth = P(tip0.x, tip0.y);
@@ -119,11 +148,9 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
     const salR = sal.r * scale;
     // his box from the baked 3D bounds, a little inside them (the bounds of a posed body are loose)
     const salBox: Rect = { x: sb.x * scale + ox + sb.w * scale * 0.06, y: sb.y * scale + oy + sb.h * scale * 0.08, w: sb.w * scale * 0.88, h: sb.h * scale * 0.86 };
-    // the piece keeps clear of Sal and of the frame; on a tall post also of the paper across the foot
-    // a narrow post has no room beside the pipe: the order runs across the foot there
-    const across = tall || mouth.x - pad - 4 < 200;
+    // the piece keeps clear of Sal and of the frame; on a narrow post also of the paper across the foot
     const maxD = across ? Math.min(h * 0.4, 2 * (h - pad - paperNeed - 8 - mouth.y)) : Math.min(h * 0.52, 2 * (mouth.y - pad), 2 * (h - pad - mouth.y));
-    let f = Math.min(1, maxD / (size.r * 2 * kr));
+    let f = clamp(maxD / (size.r * 2 * kr), 0.3, 1);
     const pieceBox = (k: number): Rect => {
       const L = size.len * ka * k;
       const R = size.r * kr * k;
@@ -133,7 +160,7 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
     const floor = across ? h - pad - paperNeed - 8 : h - pad;
     // beside the pipe the order's paper starts just under it; the piece keeps off its corner
     const paperTop = Math.min(h - paperNeed - pad, mouth.y + shop.rad[0] * scale * 1.3 + 20);
-    const paperBox: Rect | null = across ? null : { x: pad, y: paperTop, w: clamp(mouth.x - pad - 4, 214, Math.max(300, w * 0.26)), h: h - paperTop };
+    const paperBox: Rect | null = across ? null : { x: pad, y: paperTop, w: clamp(mouth.x - pad - 4, h < 400 ? 170 : 214, Math.max(300, w * 0.26)), h: h - paperTop };
     // the glass is the subject and is never shrunk for the paper: the order lies nearer the camera
     // and may cover a corner of the glass by the pipe, which only puts the two at their depths
     const blocked = (b: Rect) => intersects(b, salBox) || b.x + b.w > w - pad || b.y + b.h > floor || b.y < pad;
@@ -144,16 +171,16 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
     const margin = 24;
     const stage: Rect = { x: Math.floor(box.x - margin), y: Math.floor(box.y - margin), w: Math.ceil(box.w + margin * 2), h: Math.ceil(box.h + margin * 2) };
     const pieceBottom = box.y + box.h;
-    // the order lies on the floor under the pipe, left of the glass; on a tall post across the foot
+    // the order lies on the floor under the pipe, left of the glass; on a narrow post across the foot
     const sheet: Rect = across
-      ? { x: pad, y: tall ? h - paperNeed - pad : Math.min(h - paperNeed - pad, pieceBottom + 6), w: w - pad * 2, h: 0 }
+      ? { x: pad, y: h - paperNeed - pad, w: w - pad * 2, h: 0 }
       : { x: pad, y: paperTop, w: paperBox?.w ?? 214, h: 0 };
     sheet.h = h - pad - sheet.y;
     const clip = shop.clip;
     const salRect = { x: clip.x * scale + ox, y: clip.y * scale + oy, w: clip.width * scale, h: clip.height * scale, src: `/splash/sal-${family}.webp` };
     // the note: on the floor in front of Sal's bench, if a slip fits there
     let note: Rect | null = null;
-    if (family !== 'tall' && density === 'm') {
+    if (!across && density === 'm') {
       const nx = Math.max(sheet.x + sheet.w + 16, salC.x - salR * 2.2);
       const ny = Math.max(salC.y + salR * 1.05, pieceBottom + 8);
       const nr: Rect = { x: nx, y: ny, w: Math.min(Math.max(300, w * 0.24), w - pad - nx), h: h - pad - ny };
@@ -165,14 +192,16 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
       mode,
       w,
       h,
-      bg: { src: `/splash/workshop-${family}.webp`, imgW: bake.w, imgH: bake.h, scale, ox, oy },
+      bg: { src: shopBackdrop(family), imgW: bake.w, imgH: bake.h, scale, ox, oy },
       piece: { mouth, axis, ka, kr },
       stage,
       sal: salRect,
       furnace: { ...P(m.x, m.y), r: m.r * scale },
       sheet,
       note,
-      density: densityFor(sheet, density),
+      across,
+      // what the paper holds is decided by the estimate, never by the measured paper
+      density: densityFor(across ? { ...sheet, h: estimate } : sheet, density),
     };
   }
 
@@ -181,7 +210,10 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
   const base0 = { x: (sill.mouth[0] + sill.base[0]) / 2, y: sill.base[1] };
   // too narrow for the order beside the piece: it hangs across the foot under the sill
   const below = family === 'tall' || w < 460;
-  const want = below ? { x: w * 0.5, y: h * 0.4 } : { x: w * (family === 'wide' ? 0.27 : 0.26), y: h * 0.62 };
+  // across the foot the sill stands just over the paper as measured (it is taller on a small post)
+  const paperNeed = below && paperH !== undefined ? Math.min(h * 0.66, paperH) : null;
+  const sillY = paperNeed === null ? h * 0.4 : Math.min(h * 0.4, h - pad - paperNeed - 12);
+  const want = below ? { x: w * 0.5, y: sillY } : { x: w * (family === 'wide' ? 0.27 : 0.26), y: h * 0.62 };
   const { scale, ox, oy } = place(bake.w, bake.h, w, h, base0, want);
   const base = { x: base0.x * scale + ox, y: base0.y * scale + oy };
   let kr = sill.kr * scale;
@@ -198,13 +230,18 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
   const margin = 24;
   const stage: Rect = { x: Math.floor(base.x - R - margin), y: Math.floor(mouth.y - margin), w: Math.ceil(R * 2 + margin * 2), h: Math.ceil(L + margin * 2) };
   let sheet: Rect;
+  // what the paper holds is decided by the estimate, never by the measured paper
+  let fitsSheet: Rect;
   if (below) {
-    const top = Math.min(h - 124 - pad, base.y + 18);
+    const guess = Math.min(h - 124 - pad, base0.y * scale + oy + 18);
+    fitsSheet = { x: pad, y: guess, w: w - pad * 2, h: h - pad - guess };
+    const top = paperNeed === null ? guess : h - pad - paperNeed;
     sheet = { x: pad, y: top, w: w - pad * 2, h: h - pad - top };
   } else {
     const left = Math.max(base.x + R + 24, w * 0.46);
     const sw = Math.min(Math.max(340, w * 0.26), w - pad - left);
     sheet = { x: w - pad - sw, y: pad, w: sw, h: h - pad * 2 };
+    fitsSheet = sheet;
   }
   return {
     family,
@@ -218,6 +255,7 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
     furnace: null,
     sheet,
     note: null,
-    density: densityFor(sheet, density),
+    across: below,
+    density: densityFor(fitsSheet, density),
   };
 }
