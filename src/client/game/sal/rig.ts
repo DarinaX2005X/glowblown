@@ -20,9 +20,9 @@ const MOOD_T: Record<Mood, number> = { idle: 960, watch: 1000, worried: 820, del
 
 type Tier = 'high' | 'medium' | 'low';
 const DETAIL: Record<Tier, { rings: number; sides: number; legRings: number; legSides: number; rate: number }> = {
-  high: { rings: 84, sides: 22, legRings: 14, legSides: 10, rate: 160 },
-  medium: { rings: 68, sides: 18, legRings: 12, legSides: 9, rate: 120 },
-  low: { rings: 54, sides: 14, legRings: 10, legSides: 8, rate: 80 },
+  high: { rings: 72, sides: 20, legRings: 12, legSides: 10, rate: 150 },
+  medium: { rings: 60, sides: 16, legRings: 11, legSides: 9, rate: 110 },
+  low: { rings: 48, sides: 12, legRings: 9, legSides: 8, rate: 70 },
 };
 
 const TAIL_N = 10;
@@ -53,6 +53,7 @@ const PROFILE: Array<[number, number, number]> = [
 ];
 
 const V = () => new THREE.Vector3();
+const FLIP_Y = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 
 class Leg {
   anchor = V();
@@ -1379,7 +1380,7 @@ export class SalRig implements Sal {
       leg.foot.position.copy(footPos);
       this.m4.lookAt(this.tmp3.set(0, 0, 0), leg.footDir, Y);
       leg.foot.quaternion.setFromRotationMatrix(this.m4);
-      leg.foot.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.PI));
+      leg.foot.quaternion.multiply(FLIP_Y);
       const spread = (leg.front && s === this.gestureSide ? this.sp.toes.x : 1) * (leg.front ? 0.55 : 0.5);
       const nt = leg.toes.length;
       for (let k = 0; k < nt; k++) {

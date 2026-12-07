@@ -35,6 +35,14 @@ export function layoutRings(rest: THREE.Vector3[], n: number, weight?: (seg: num
   return { seg, t };
 }
 
+/** Uniform Catmull-Rom point and derivative on one axis. */
+function cr(a0: number, a1: number, a2: number, a3: number, s: number, s2: number, s3: number): number {
+  return 0.5 * (2 * a1 + (a2 - a0) * s + (2 * a0 - 5 * a1 + 4 * a2 - a3) * s2 + (3 * a1 - a0 - 3 * a2 + a3) * s3);
+}
+function crd(a0: number, a1: number, a2: number, a3: number, s: number, s2: number): number {
+  return 0.5 * (a2 - a0 + 2 * (2 * a0 - 5 * a1 + 4 * a2 - a3) * s + 3 * (3 * a1 - a0 - 3 * a2 + a3) * s2);
+}
+
 export class Sweep {
   readonly geometry = new THREE.BufferGeometry();
   readonly rings: number;
@@ -51,7 +59,6 @@ export class Sweep {
   private avgR: Float32Array;
   private p0 = new THREE.Vector3();
   private p3 = new THREE.Vector3();
-  private tmp = new THREE.Vector3();
 
   constructor(
     readonly layout: RingLayout,
@@ -121,17 +128,8 @@ export class Sweep {
       const s3 = s2 * s;
       const C = this.centers[i]!;
       const T = this.tangents[i]!;
-      for (const ax of ['x', 'y', 'z'] as const) {
-        const a0 = P0[ax];
-        const a1 = P1[ax];
-        const a2 = P2[ax];
-        const a3 = P3[ax];
-        const c1 = -a0 + a2;
-        const c2 = 2 * a0 - 5 * a1 + 4 * a2 - a3;
-        const c3 = -a0 + 3 * a1 - 3 * a2 + a3;
-        C[ax] = 0.5 * (2 * a1 + c1 * s + c2 * s2 + c3 * s3);
-        T[ax] = 0.5 * (c1 + 2 * c2 * s + 3 * c3 * s2);
-      }
+      C.set(cr(P0.x, P1.x, P2.x, P3.x, s, s2, s3), cr(P0.y, P1.y, P2.y, P3.y, s, s2, s3), cr(P0.z, P1.z, P2.z, P3.z, s, s2, s3));
+      T.set(crd(P0.x, P1.x, P2.x, P3.x, s, s2), crd(P0.y, P1.y, P2.y, P3.y, s, s2), crd(P0.z, P1.z, P2.z, P3.z, s, s2));
       if (T.lengthSq() < 1e-10) T.subVectors(P2, P1);
       T.normalize();
       const U = this.ups[i]!.copy(up[k]!).lerp(up[k + 1]!, s);

@@ -210,7 +210,11 @@ export class Workshop {
   readonly moon: THREE.DirectionalLight;
   readonly furnaceLight: THREE.PointLight;
   readonly fill: THREE.PointLight;
-  readonly sillLight: THREE.PointLight;
+  /** Where the fill light goes on the sill shot (moonlight through the panes on the sill). */
+  private readonly sillLightPos = new THREE.Vector3();
+  private readonly fillWorkPos = new THREE.Vector3();
+  private sillLit = false;
+  private readonly decor: THREE.Object3D[] = [];
   readonly sprite = glowSprite();
   readonly tablePool: THREE.Mesh;
   readonly floorPool: THREE.Mesh;
@@ -248,9 +252,6 @@ export class Workshop {
     // the furnace mouth also lights the floor and the front of things a little (bounce)
     this.fill = new THREE.PointLight(0xff8a48, FILL_I, 0, 1.2);
     scene.add(this.fill);
-    // moonlight through the panes falls on the sill: finished pieces stand in it
-    this.sillLight = new THREE.PointLight(0x9ab8ff, 90, 0, 1.4);
-    scene.add(this.sillLight);
 
     this.buildRoom();
     this.buildFurnace();
@@ -268,6 +269,8 @@ export class Workshop {
     this.moonPool = glowPlane(this.sprite, 0x5a78c8, 0.32);
     this.moonPool.rotation.x = -Math.PI / 2;
     scene.add(this.tablePool, this.floorPool, this.furnacePool, this.moonPool);
+    const rack = this.room.getObjectByName('rack');
+    this.decor.push(this.floorPool, this.furnacePool, this.moonPool, ...(rack ? [rack] : []));
     // a faint shaft of moonlight from the window down into the room
     this.beam = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
@@ -513,10 +516,12 @@ export class Workshop {
     this.mouthCenter.set(0, 0, 0).applyMatrix4(this.furnace.matrixWorld);
     const out = new THREE.Vector3(0, 0, 1).transformDirection(this.furnace.matrixWorld);
     this.furnaceLight.position.copy(this.mouthCenter).addScaledVector(out, 34);
-    this.fill.position.copy(this.mouthCenter).addScaledVector(out, 70).setY(l.floorY + 25);
+    this.fillWorkPos.copy(this.mouthCenter).addScaledVector(out, 70).setY(l.floorY + 25);
+    if (!this.sillLit) this.fill.position.copy(this.fillWorkPos);
     const winW = new THREE.Vector3();
     this.windowGroup.getWorldPosition(winW);
-    this.sillLight.position.copy(this.sillTop).add(new THREE.Vector3(0, 14, -4)).applyMatrix4(this.windowGroup.matrixWorld);
+    this.sillLightPos.copy(this.sillTop).add(new THREE.Vector3(0, 14, -4)).applyMatrix4(this.windowGroup.matrixWorld);
+    if (this.sillLit) this.fill.position.copy(this.sillLightPos);
     const target = new THREE.Vector3(l.tableCenter.x, 0, 0);
     this.moon.position.copy(winW).add(new THREE.Vector3(0, 40, 0));
     this.moon.target.position.copy(target);
@@ -552,6 +557,28 @@ export class Workshop {
     this.sill.updateMatrixWorld(true);
   }
 
+  /**
+   * One light, two jobs (every light costs on every surface): the warm bounce of the furnace while
+   * you work, the moonlight on the sill once the piece stands there.
+   */
+  setSillLight(on: boolean): void {
+    this.sillLit = on;
+    if (on) {
+      this.fill.position.copy(this.sillLightPos);
+      this.fill.color.set(0x9ab8ff);
+      this.fill.intensity = 110;
+    } else {
+      this.fill.position.copy(this.fillWorkPos);
+      this.fill.color.set(0xff8a48);
+    }
+  }
+
+  /** Quality ladder: the room's small decorative things go before anything that tells the story. */
+  setDecor(level: 'high' | 'medium' | 'low'): void {
+    for (const o of this.decor) o.visible = level !== 'low';
+    this.beam.visible = level === 'high';
+  }
+
   /** World position where a finished piece stands on the sill. */
   sillPoint(out = new THREE.Vector3()): THREE.Vector3 {
     this.windowGroup.updateMatrixWorld(true);
@@ -579,7 +606,7 @@ export class Workshop {
     this.flame.rotation.set(0, Math.atan2(camera.position.x - this.flame.position.x, camera.position.z - this.flame.position.z), 0);
     const flicker = 0.88 + 0.08 * Math.sin(time * 7.3) + 0.05 * Math.sin(time * 17.1 + 1.3) + 0.03 * Math.sin(time * 3.1);
     this.furnaceLight.intensity = FURNACE_I * flicker * furnaceBoost;
-    this.fill.intensity = FILL_I * flicker * furnaceBoost;
+    if (!this.sillLit) this.fill.intensity = FILL_I * flicker * furnaceBoost;
     (this.furnacePool.material as THREE.MeshBasicMaterial).opacity = 0.5 * flicker;
   }
 

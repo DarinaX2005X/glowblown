@@ -206,6 +206,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     console.error('[scene] Sal failed to load', e);
     sal = null;
   }
+  ws.setDecor(tier);
 
   // ---------------------------------------------------------------- state
   const frame = createFrame();
@@ -382,6 +383,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     pipeline.settings.shimmer = settings.shimmer;
     fx.sparkScale = settings.sparkScale;
     sal?.setQuality(t);
+    ws.setDecor(t);
     lastW = 0;
     resize();
   }
@@ -414,6 +416,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     end = null;
     sill = null;
     onSill = false;
+    ws.setSillLight(false);
     // the piece back on the pipe
     if (glass.group.parent !== spin) {
       glass.group.removeFromParent();
@@ -611,6 +614,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const relFrom = fromCamM.clone().invert().multiply(startWorld);
     const relTo = toCamM.clone().invert().multiply(sillPose());
     tiltPivot.visible = false;
+    ws.setSillLight(true);
     ghost.group.visible = false;
     return new Promise((resolve) => {
       const animate = !sillUsed && !reduced;
@@ -796,6 +800,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
       } catch (e) {
         console.error('[scene] Sal update failed', e);
       }
+      salMount.updateMatrixWorld(true);
     }
 
     // passes

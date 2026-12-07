@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import { glslHeat } from './heat';
 import type { GlassFrame } from './simView';
 
-export const RINGS = 72;
-export const SEG = 44;
+export const RINGS = 64;
+export const SEG = 36;
 
 export const glslNoise = /* glsl */ `
 float hash31(vec3 p) {

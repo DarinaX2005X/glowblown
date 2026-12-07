@@ -81,9 +81,27 @@ class Pool {
       this.mat.uniforms.uViewH!.value = rt ? rt.height : renderer.getDrawingBufferSize(size).y;
     };
   }
+  private free: P[] = [];
   spawn(p: THREE.Vector3, v: THREE.Vector3, life: number, size: number) {
     if (this.list.length >= this.max) return;
-    this.list.push({ p: p.clone(), v: v.clone(), age: 0, life, size, seed: Math.random() });
+    const q = this.free.pop();
+    if (q) {
+      q.p.copy(p);
+      q.v.copy(v);
+      q.age = 0;
+      q.life = life;
+      q.size = size;
+      q.seed = Math.random();
+      this.list.push(q);
+    } else this.list.push({ p: p.clone(), v: v.clone(), age: 0, life, size, seed: Math.random() });
+  }
+  /** Removes particle i by swapping in the last one (callers iterate from the end). */
+  kill(i: number) {
+    const last = this.list.pop()!;
+    if (i < this.list.length) {
+      this.free.push(this.list[i]!);
+      this.list[i] = last;
+    } else this.free.push(last);
   }
   write(colour: (q: P, k: number, out: Float32Array, o: number) => number) {
     let n = 0;
@@ -264,7 +282,7 @@ export class Fire {
       const q = list[i]!;
       q.age += dt;
       if (q.age >= q.life) {
-        list.splice(i, 1);
+        this.flames.kill(i);
         continue;
       }
       q.v.y += 38 * dt; // buoyancy
@@ -303,7 +321,7 @@ export class Fire {
       const q = sl[i]!;
       q.age += dt;
       if (q.age >= q.life) {
-        sl.splice(i, 1);
+        this.smoke.kill(i);
         continue;
       }
       q.v.y += 6 * dt;
