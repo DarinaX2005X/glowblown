@@ -80,6 +80,9 @@
     "build": "vite build"
   },
   "marketingAssets": {
-    "icon": "assets/icon-1024.png"
+    "icon": "assets/icon-1024.jpg"
+  },
+  "dev": {
+    "subreddit": "glowblown_dev"
   }
 }

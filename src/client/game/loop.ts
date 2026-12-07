@@ -91,6 +91,7 @@ export class Workshop {
   private frameNo = 0;
   private frameCount = 0;
   private cpuMs = 0;
+  private held = false;
   private lastP = '';
   private lastFill = '';
   private lastSvg = '';
@@ -230,14 +231,30 @@ export class Workshop {
     this.acc = 0;
   }
 
+  /**
+   * An opaque sheet covers the whole scene (the shelf, the leaderboard): no frames are drawn
+   * under it, as with a hidden tab. Off: the loop picks up where it stopped.
+   */
+  hold(on: boolean): void {
+    if (on === this.held) return;
+    this.held = on;
+    cancelAnimationFrame(this.raf);
+    if (!on && !this.stopped && !document.hidden) this.resume();
+  }
+
+  private resume(): void {
+    this.last = performance.now();
+    this.acc = 0;
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
   private onVisibility = () => {
     if (document.hidden) {
       cancelAnimationFrame(this.raf);
       if (this.session && this.stage === 'play' && this.mode === 'order') saveLive(this.session, false);
-    } else if (!this.stopped) {
-      this.last = performance.now();
-      this.acc = 0;
-      this.raf = requestAnimationFrame(this.frame);
+    } else if (!this.stopped && !this.held) {
+      cancelAnimationFrame(this.raf);
+      this.resume();
     }
   };
 

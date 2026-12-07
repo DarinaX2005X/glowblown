@@ -13,8 +13,9 @@
 // What goes first (DESIGN): particles and the shimmer of hot air, then resolution.
 // Glow, sag, refraction and the window highlight stay on every tier: they are what makes it glass.
 //   high:   up to 2.3 Mpx at dpr <= 2, bloom 3 levels, heat shimmer, all embers and sparks
-//   medium: up to 1.2 Mpx at dpr <= 1.75, bloom 2 levels, heat shimmer, fewer embers and sparks
-//   low:    up to 0.55 Mpx at dpr <= 1.5, bloom 1 level, no shimmer, few sparks, no embers
+//   medium: up to 0.85 Mpx at dpr <= 1.5, bloom 2 levels, heat shimmer, fewer embers and sparks
+//   low:    up to 0.45 Mpx at dpr <= 1.25, bloom 1 level, no shimmer, few sparks, no embers
+// (a phone of 390×844 CSS px: medium 1.5 = 0.74 Mpx, low 1.15 = 0.44 Mpx)
 
 export type Tier = 'high' | 'medium' | 'low';
 
@@ -31,8 +32,8 @@ export type TierSettings = {
 
 export const TIER_SETTINGS: Record<Tier, TierSettings> = {
   high: { dpr: 2, maxPixels: 2.3e6, bloomLevels: 3, shimmer: true, embers: true, sparkScale: 1 },
-  medium: { dpr: 1.75, maxPixels: 1.2e6, bloomLevels: 2, shimmer: true, embers: true, sparkScale: 0.7 },
-  low: { dpr: 1.5, maxPixels: 0.55e6, bloomLevels: 1, shimmer: false, embers: false, sparkScale: 0.45 },
+  medium: { dpr: 1.5, maxPixels: 0.85e6, bloomLevels: 2, shimmer: true, embers: true, sparkScale: 0.7 },
+  low: { dpr: 1.25, maxPixels: 0.45e6, bloomLevels: 1, shimmer: false, embers: false, sparkScale: 0.45 },
 };
 
 /** Resolution steps the governor moves between (linear, times the tier's pixel ratio). */

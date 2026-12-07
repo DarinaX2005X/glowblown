@@ -22,6 +22,7 @@ import { apprenticeDone, clearLive, loadLive, markApprenticeDone, seenTechniques
 import { Hud } from './hud/Hud';
 import { Poster } from './hud/Poster';
 import { Result, type Sent } from './hud/Result';
+import { Race } from '../result/Race';
 import { Workshop as WorkshopLoop, type FastEls, type HudSnap, type Mode } from './loop';
 
 type Shown = { order: Order; mode: Mode; session: Session; sent: Sent };
@@ -36,6 +37,8 @@ function Workshop() {
   const [snap, setSnap] = useState<HudSnap | null>(null);
   const [order, setOrder] = useState<Order | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
+  // the loop as state too, for the challenge race beside it (a ref cannot be read while rendering)
+  const [shop, setShop] = useState<WorkshopLoop | null>(null);
   const muted = useSyncExternalStore(workshopAudio.subscribeMuted, () => workshopAudio.muted);
   const seenKey = `${snap?.stage}:${snap?.armed}:${snap?.hint?.kind}`;
   const seen = useMemo(() => (seenKey ? seenTechniques() : new Set<string>()), [seenKey]);
@@ -92,6 +95,7 @@ function Workshop() {
         onSettled: () => setSnap((s) => (s ? { ...s, stage: 'done' } : s)),
       });
       ws.current = loop;
+      setShop(loop);
       // test scripts read the live attempt through this handle (local development only)
       if (location.hostname === 'localhost') (window as unknown as { wk?: WorkshopLoop }).wk = loop;
       await loop.init();
@@ -111,6 +115,8 @@ function Workshop() {
   }, [begin, send]);
 
   const bind = useCallback((els: FastEls) => ws.current?.bindFast(els), []);
+  // the shelf and the leaderboard cover the whole scene: nothing is drawn under them
+  const cover = useCallback((covered: boolean) => ws.current?.hold(covered), []);
   const finish = useCallback(() => ws.current?.finish(), []);
   const mute = useCallback(() => {
     workshopAudio.unlock();
@@ -178,8 +184,11 @@ function Workshop() {
           onResend={resend}
           onChallenge={social('challenge')}
           onComment={social('comment')}
+          init={init}
+          onCover={cover}
         />
       )}
+      {init && <Race workshop={shop} init={init} />}
       {!posterGone && order && !failure && <Poster order={order} leaving={running} />}
       {!snap && !failure && (
         <p className="t-label q2 wk-wait" aria-live="polite">
