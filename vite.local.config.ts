@@ -44,6 +44,7 @@ export default defineConfig({
   plugins: [react(), localApi()],
   resolve: {
     alias: {
+      '@kit': path.join(root, 'kit/src'),
       '@devvit/web/client': path.join(root, 'src/client/local/devvit-client-shim.ts'),
     },
   },

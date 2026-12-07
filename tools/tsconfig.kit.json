@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../dist/types/kit",
+    "tsBuildInfoFile": "../dist/types/kit/tsconfig.tsbuildinfo",
+    "rootDir": "../kit/src",
+    "noUncheckedIndexedAccess": false,
+    "exactOptionalPropertyTypes": false
+  },
+  "include": ["../kit/src/**/*"],
+  "exclude": ["../kit/src/pages/**", "../kit/src/main.ts"]
+}

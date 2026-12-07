@@ -2,7 +2,7 @@
 // the Workshop talk prompts, flair. Plain strings, no I/O.
 
 import { weekday, type DayKey } from '../../shared/day';
-import { TICK_HZ, type Order, type QuantProfile } from '../../shared/sim';
+import { PROFILE_MAX_LENGTH, PROFILE_MAX_RADIUS, TICK_HZ, type Order, type QuantProfile } from '../../shared/sim';
 import type { PieceSummary } from '../../shared/api';
 import type { TechniqueId } from '../contract-next';
 
@@ -43,6 +43,22 @@ export function blockProfile(profile: QuantProfile, columns = 12): string {
   }
   const widest = Math.max(...means, 1);
   return means.map((m) => BLOCKS[Math.min(BLOCKS.length - 1, Math.round((m / widest) * (BLOCKS.length - 1)))]).join('');
+}
+
+/** A plain name for a free-form piece, from its proportions: the order of a Free blow needs one. */
+export function pieceTitle(profile: QuantProfile): string {
+  const r = profile.r.map((v) => (v / 255) * PROFILE_MAX_RADIUS);
+  let peak = 0;
+  for (let i = 1; i < r.length; i++) if ((r[i] ?? 0) > (r[peak] ?? 0)) peak = i;
+  const widest = r[peak] ?? 0;
+  if (widest <= 0) return 'Free form';
+  const length = (profile.len / 255) * PROFILE_MAX_LENGTH;
+  const neck = r.slice(2, Math.max(2, peak - 2)).some((v) => v < widest * 0.45);
+  if (neck && peak >= 10) return 'Bottle';
+  const aspect = length / (2 * widest);
+  if (aspect < 0.75) return 'Wide bowl';
+  if (aspect > 1.5) return 'Tall vase';
+  return 'Round bubble';
 }
 
 /** "Glowblown No. 3 · Long-neck flask · 91% · 2 heats" and the piece below it. */

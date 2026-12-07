@@ -27,12 +27,30 @@ const TECH: Record<Step['do'], Technique | null> = {
   rest: null,
 };
 
+/** Technique a step stands for (a tilt held at a fast spin is a spin technique too). */
+function stepTechniques(s: Step): Technique[] {
+  const t = TECH[s.do];
+  const out: Technique[] = t ? [t] : [];
+  if (s.do === 'tilt' && (s.keep ?? KEEP) > KEEP) out.push('spin');
+  return out;
+}
+
+/** The program without one technique: its steps are dropped, a fast spin falls back to the usual one. */
+export function withoutTechnique(p: Program, tech: Technique): Program {
+  const out: Program = [];
+  for (const s of p) {
+    if (TECH[s.do] === tech) continue;
+    if (tech === 'spin' && s.do === 'tilt') out.push({ ...s, keep: KEEP });
+    else out.push(s);
+  }
+  return out;
+}
+
 /** Technique signs of a program, in order of first use; spin is always part of the work. */
 export function techniquesOf(p: Program): Technique[] {
   const out: Technique[] = [];
   for (const s of p) {
-    const t = TECH[s.do];
-    if (t && !out.includes(t)) out.push(t);
+    for (const t of stepTechniques(s)) if (!out.includes(t)) out.push(t);
   }
   if (!out.includes('spin')) out.splice(out.includes('breath') ? 1 : 0, 0, 'spin');
   return out;
@@ -59,7 +77,7 @@ function phasesOf(p: Program): Phase[] {
         out.push({ kind: 'jacks', ticks: sec(s.t), a: s.from, b: s.to });
         break;
       case 'tilt':
-        out.push({ kind: 'tilt', ticks: sec(s.t), a: s.v });
+        out.push({ kind: 'tilt', ticks: sec(s.t), a: s.v, b: s.keep });
         break;
       case 'marver':
         out.push({ kind: 'marver', ticks: sec(s.t) });
@@ -98,8 +116,8 @@ export function playProgram(order: Order, program: Program, maxSeconds = 150): S
       run.step();
       continue;
     }
-    const keep = cur.kind === 'spin' ? (cur.a ?? KEEP) : KEEP;
-    if (s.omega < keep) run.set('flick', cur.kind === 'spin' ? 255 : 150);
+    const keep = cur.kind === 'spin' ? (cur.a ?? KEEP) : cur.kind === 'tilt' ? (cur.b ?? KEEP) : KEEP;
+    if (s.omega < keep) run.set('flick', keep > KEEP ? 255 : 150);
     run.set('blow', cur.kind === 'blow' ? 255 : 0);
     if (cur.kind === 'jacks') {
       const f = 1 - left / cur.ticks;

@@ -3,14 +3,14 @@
 // intact piece whose silhouette is the target. The best commission of the week becomes Sunday's order
 // (orders.ts); this file creates them, lists the week's contest and removes them with their post.
 
-import { dayNumber, todayKey, weekday, type DayKey } from '../../shared/day';
+import { todayKey, weekday, type DayKey } from '../../shared/day';
 import {
   decodeLog,
+  freeBlowOrder,
   GestureLogError,
   replay,
   SIM_VERSION,
   type GestureLog,
-  type Order,
   type QuantProfile,
 } from '../../shared/sim';
 import type {
@@ -21,6 +21,7 @@ import type {
   CommissionsResponse,
 } from '../contract-next';
 import {
+  buildCommissionOrder,
   commissionId,
   loadCommission,
   sundayFor,
@@ -40,8 +41,9 @@ import { rankWeek } from './weekly';
 
 /** A piece smaller than this is not an order: it would be a blob nobody can aim at. */
 function worthOrdering(profile: QuantProfile): boolean {
-  const wide = profile.r.filter((v) => v > 10).length;
-  return wide >= 6 && Math.max(...profile.r) >= 30;
+  // The pipe end alone is about r = 21 (1 cm of 12 cm over 255): a real piece rises well above it.
+  const wide = profile.r.filter((v) => v > 30).length;
+  return wide >= 6 && Math.max(...profile.r) >= 45;
 }
 
 function decodeSourceLog(raw: unknown, day: DayKey): GestureLog {

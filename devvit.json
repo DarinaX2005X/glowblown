@@ -26,29 +26,41 @@
     "reddit": {
       "enable": true,
       "scope": "user",
-      "asUser": ["SUBMIT_POST", "SUBMIT_COMMENT"]
-    }
+      "asUser": [
+        "SUBMIT_POST",
+        "SUBMIT_COMMENT"
+      ]
+    },
+    "media": true
   },
   "menu": {
     "items": [
       {
-        "label": "Gaffer: post today's order",
+        "label": "Glowblown: post today's order",
         "description": "Creates today's post if it is missing",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/daily-post"
       },
       {
-        "label": "Gaffer: post the order of a date",
+        "label": "Glowblown: post the order of a date",
         "description": "Creates a practice post for a past date",
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/date-post"
+      },
+      {
+        "label": "Glowblown: serve a community order",
+        "description": "Puts a player's order on a Sunday instead of the one the votes chose",
+        "location": "subreddit",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/pick-commission"
       }
     ]
   },
   "forms": {
-    "datePostForm": "/internal/form/date-post"
+    "datePostForm": "/internal/form/date-post",
+    "pickCommissionForm": "/internal/form/pick-commission"
   },
   "triggers": {
     "onAppInstall": "/internal/triggers/on-app-install",

@@ -2,9 +2,10 @@
 // Sunday's vote it enters. Store access only; creation and ranking live in commissions.ts / weekly.ts.
 
 import { addDays, dayNumber, weekday, type DayKey } from '../../shared/day';
-import { SIM_VERSION, type Order, type ReplayResult } from '../../shared/sim';
+import { SIM_VERSION, type GestureLog, type Order, type QuantProfile, type ReplayResult } from '../../shared/sim';
 import { K } from './keys';
 import type { Store } from './ports';
+import { pieceTitle } from './text';
 
 /**
  * A piece a player turned into an order. The author's own gesture log is the proof that the
@@ -65,6 +66,33 @@ export async function loadCommissions(store: Store, cids: string[]): Promise<Sto
     }
   }
   return out;
+}
+
+/**
+ * The order a commission post plays: the source order (glass, seed, stripes, casing, signs) with the
+ * author's piece as the target and the author's own log as the master. `par` is filled by the caller
+ * from replay(order, order.master). Swap point for the simulation's own commissionOrder.
+ */
+export function buildCommissionOrder(
+  source: Order,
+  log: GestureLog,
+  target: QuantProfile,
+  author: string,
+  day: DayKey
+): Order {
+  return {
+    ...source,
+    kind: 'commission',
+    theme: 'commission',
+    author,
+    day,
+    dayNumber: dayNumber(day),
+    title: source.kind === 'free' ? pieceTitle(target) : source.title,
+    target,
+    conditions: [],
+    par: { score: 0, timeTicks: 0, reheats: 0, matchPm: 0 },
+    master: { ...log, day },
+  };
 }
 
 /**

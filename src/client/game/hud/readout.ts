@@ -2,7 +2,18 @@
 // view() and fit() (src/shared/sim contract). Display only: nothing here feeds the simulation.
 // While the sim still runs the scaffold kernel (no view/fit), the readings come from its rings.
 
-import { PROFILE_MAX_LENGTH, PROFILE_MAX_RADIUS, PROFILE_MAX_WALL, RING_COUNT, type LiveFit, type Order, type Session, type SimEvent, type SimView } from '../../../shared/sim';
+import {
+  PROFILE_MAX_LENGTH,
+  PROFILE_MAX_RADIUS,
+  PROFILE_MAX_WALL,
+  RING_COUNT,
+  type LiveFit,
+  type Order,
+  type QuantProfile,
+  type Session,
+  type SimEvent,
+  type SimView,
+} from '../../../shared/sim';
 
 export type Readout = {
   /** How much of the order's form the glass fills, 0..1. */
@@ -107,7 +118,12 @@ export type DrawRing = { y: number; r: number; t: number };
 export type DrawProfile = { length: number; rings: DrawRing[]; solid?: boolean };
 
 export function orderProfile(order: Order): DrawProfile {
-  const q = order.target as { len?: number; r: number[]; h: number[] };
+  return quantDraw(order.target);
+}
+
+/** A quantized silhouette (order target, finished piece) as a drawing profile. */
+export function quantDraw(target: QuantProfile): DrawProfile {
+  const q = target as { len?: number; r: number[]; h: number[] };
   const n = q.r.length;
   const len = q.len !== undefined ? (q.len / 255) * PROFILE_MAX_LENGTH : n * 0.4;
   const rings: DrawRing[] = [];
