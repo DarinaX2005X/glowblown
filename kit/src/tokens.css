@@ -42,7 +42,7 @@
   --paper-100: #f1e8d6;
   --paper-200: #e4d6bd;
   --ink-900: #221814;
-  --ink-600: #5e4c40;
+  --ink-600: #4a3b31;
 
   /* glass incandescence (blackbody ramp, see heat.ts) */
   --glow-520: #2b0703;
@@ -73,8 +73,8 @@
   --c-paper: var(--paper-100);           /* the work order on a lit kit page */
   --c-paper-edge: var(--paper-200);
   /* paper as it hangs in the shop at night: dimmer than the glass, warmer toward the furnace */
-  --c-paper-shop: #e2d4b9;
-  --c-paper-shade: #d3c3a3;              /* quiet ink still 4.6:1 here */
+  --c-paper-shop: #d8c8aa;
+  --c-paper-shade: #c0ad8d;              /* quiet ink still 4.9:1 here */
   --c-paper-rule: rgb(34 24 20 / 0.32);  /* printed rules of the form */
   --c-tape: rgb(222 206 164 / 0.9);      /* masking tape */
   --c-tape-edge: rgb(150 128 84 / 0.55);

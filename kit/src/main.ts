@@ -2,6 +2,7 @@ import './tokens.css';
 import './base.css';
 import './components.css';
 import './scene.css';
+import './workshop.css';
 import './surfaces.css';
 
 const page = document.body.dataset.page ?? 'index';

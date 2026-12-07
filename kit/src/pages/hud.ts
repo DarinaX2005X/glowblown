@@ -1,60 +1,35 @@
-// The workshop HUD over the 3D scene. Here the 3D is stood in for by the painted hot shop
-// and the SVG piece; in the game .hud__world holds the WebGL canvas and the HUD is unchanged.
-// States: ?s=work (default), hint (first spin), danger (over-pressure, stiffening), cooling.
+// The workshop over the real 3D scene (a captured frame stands in for the live canvas).
+// States: ?s=intro (the order before the first touch), work (default, blowing), danger
+// (stiffening, too much pressure), cooling. Markup and CSS are the game's own (ui/workshop.ts,
+// workshop.css).
 
-import { FORMS, blend, bubble } from '../object/profiles';
-import { heatAmount, glowColor } from '../object/heat';
-import { salamanderSvg } from '../object/salamander';
-import { sceneHtml } from '../object/scene';
-import { stageSvg } from '../object/stage';
-import { today } from '../sample';
-import { button, furnace, hintSwipe, iconButton, mouthpiece, ticket } from '../ui/components';
+import { bubble } from '../object/profiles';
+import { day } from '../sample';
+import { breathZone, heatCallout, introOrder, muteButton, pinnedOrder } from '../ui/workshop';
 
-type S = 'work' | 'hint' | 'danger' | 'cooling';
+type S = 'intro' | 'work' | 'danger' | 'cooling';
 
-export function render(root: HTMLElement) {
+export function render(root: HTMLElement, forced?: S) {
   const raw = new URLSearchParams(location.search).get('s');
-  const s: S = (['work', 'hint', 'danger', 'cooling'] as const).includes(raw as S) ? (raw as S) : 'work';
-  const temp = { work: 1000, hint: 1080, danger: 735, cooling: 520 }[s];
-  const k = { work: 0.42, hint: 0.08, danger: 0.8, cooling: 0.97 }[s];
-  const fit = { work: 0.63, hint: 0.18, danger: 0.81, cooling: 0.91 }[s];
-  const fitSegs = { work: [0, 1], hint: [], danger: [0, 1, 2, 3, 6], cooling: [0, 1, 2, 3, 4, 5, 6, 7] }[s];
-  document.documentElement.style.setProperty('--heat', heatAmount(temp).toFixed(2));
-  document.documentElement.style.setProperty('--heat-color', glowColor(temp) ?? '#000');
-
+  const s: S = forced ?? ((['intro', 'work', 'danger', 'cooling'] as const).includes(raw as S) ? (raw as S) : 'work');
+  document.documentElement.style.setProperty('--heat', { intro: '0.85', work: '0.8', danger: '0.3', cooling: '0.05' }[s]);
   const draw = () => {
     const W = innerWidth, H = innerHeight;
-    const wide = W >= 900;
-    const stageW = wide ? Math.min(W * 0.5, 640) : W;
-    const stageH = wide ? H * 0.86 : H * 0.68;
-    // the piece in the hand: a gather, then a bubble that grows, then the order's shape
-    const piece = s === 'hint' ? FORMS.gather() : s === 'cooling' ? blend(FORMS.gather(), FORMS[today.form](), k) : bubble(s === 'danger' ? 6.3 : 4.6, s === 'danger' ? 9 : 5);
-    root.innerHTML = `<main class="screen screen--hud scene-host is-${s}" aria-label="Workshop">
-      <div class="hud__world">
-        ${sceneHtml({ id: 'hud', rails: true, sparks: s !== 'cooling' })}
-        <div class="hud__stage" style="width:${stageW}px;height:${stageH}px">
-          ${stageSvg({ id: 'hud', order: FORMS[today.form](), piece, temp, width: stageW, height: stageH, pipeRoom: stageH * 0.1, tilt: -6, sag: s === 'danger' ? 0.2 : 0.45, fitSegments: fitSegs, showTarget: s !== 'cooling', label: 'The piece on the blowpipe' })}
-        </div>
+    const wide = W >= 900 && W >= H;
+    const frame = `/frames/${s === 'intro' ? 'workshop' : 'workshop-blown'}-${wide ? 'wide' : 'phone'}.jpg`;
+    const top = Math.round(H * (wide ? 0.74 : 0.64));
+    const yours = s === 'intro' ? undefined : bubble(s === 'danger' ? 5.6 : 4.2, 2.4);
+    const stub = s === 'intro' ? 'hidden' : s === 'cooling' ? 'Cooling' : s === 'danger' ? 'hot' : 'paper';
+    const sal = wide ? { x: W * 0.66, y: H * 0.52, r: H * 0.08 } : { x: W * 0.72, y: H * 0.42, r: W * 0.12 };
+    root.innerHTML = `<main class="wk scene-host" aria-label="Workshop">
+      <img class="wk-frame" src="${frame}" alt="">
+      <div class="wk-hud is-${s === 'intro' ? 'play is-intro' : s === 'cooling' ? 'settling' : 'play'}${wide ? ' is-desk' : ''}">
+        <header class="wk-top">${pinnedOrder(day, { yours, clock: s === 'intro' ? '0:00' : s === 'danger' ? '0:51' : '0:42', stub, wide })}${muteButton()}</header>
+        ${s === 'intro' ? introOrder(day, wide) : ''}
+        ${breathZone(s === 'danger' ? 0.93 : s === 'work' ? 0.52 : 0, s === 'danger' ? 'danger' : s === 'work' ? 'blowing' : 'idle', wide, top)}
+        ${s === 'danger' ? heatCallout('Stiffening', 'reheat soon', sal) : ''}
+        ${wide && s !== 'cooling' && s !== 'intro' ? `<span class="key wk-salkey" style="left:${Math.round(sal.x)}px;top:${Math.round(sal.y + sal.r * 0.9)}px" aria-hidden="true">F</span>` : ''}
       </div>
-      <header class="hud__top">
-        ${ticket({ form: today.form, glass: today.glass, id: 'hud-t', mini: true, fit })}
-        <div class="clock" role="timer" aria-label="Time 0 minutes ${s === 'hint' ? 4 : 42} seconds"><span class="num">0:${s === 'hint' ? '04' : '42'}</span><small>par 1:04</small></div>
-        <div class="hud__tools">${iconButton('soundOn', 'Sound on')}${iconButton('close', 'Leave the workshop')}</div>
-      </header>
-      ${s === 'hint' ? `<div class="hud__hint" style="top:${(stageH * 0.08).toFixed(0)}px">${hintSwipe(wide ? 220 : 170)}</div>` : ''}
-      ${s === 'cooling' ? `<p class="hud__cooling t-title" aria-live="polite">Cooling</p>` : `
-      <footer class="hud__controls">
-        <div class="hud__furnace">
-          <div class="hud__sal">${salamanderSvg({ id: 'hud-sal', mood: s === 'danger' ? 'worried' : 'watch', look: [0.7, -0.8], size: wide ? 92 : 70 })}</div>
-          ${furnace(temp, false)}
-          ${wide ? '<span class="key">R</span>' : ''}
-        </div>
-        <div class="hud__finish">${button('Finish', { kind: 'steel', small: true, disabled: s === 'hint' })}</div>
-        <div class="hud__breath">
-          ${mouthpiece(s === 'danger' ? 0.93 : s === 'work' ? 0.48 : 0, s === 'danger' ? 'danger' : s === 'work' ? 'blowing' : 'idle')}
-          ${wide ? '<span class="key">Space</span>' : ''}
-        </div>
-      </footer>`}
     </main>`;
   };
   draw();

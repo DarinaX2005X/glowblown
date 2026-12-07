@@ -1,7 +1,8 @@
 // Sample day for the kit and the mock-ups. One source: every surface reads from here,
 // so the order, scores and names agree across screens. Illustrative data only.
 
-import type { FormKey, GlassKey } from './object/profiles';
+import { FORMS, type FormKey, type GlassKey } from './object/profiles';
+import type { Day } from './ui/workshop';
 
 export const today = {
   number: 3,
@@ -11,6 +12,16 @@ export const today = {
   glass: 'clear' as GlassKey,
   condition: 'Two reheats or fewer',
   master: { fit: 0.97, time: '1:04', reheats: 1 },
+};
+
+/** Today's order as the workshop's sheets take it. */
+export const day: Day = {
+  name: 'Long-neck flask',
+  number: today.number,
+  order: FORMS[today.form](),
+  glass: { name: 'Clear', line: 'Soft and forgiving' },
+  conditions: [today.condition],
+  techniques: [{ t: 'breath' }, { t: 'spin' }, { t: 'jacks', isNew: true }],
 };
 
 export const me = {

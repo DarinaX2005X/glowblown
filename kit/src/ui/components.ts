@@ -54,7 +54,7 @@ export const field = (label: string, value: string) => `<div class="field"><span
 
 /** The letterhead every shop form carries. */
 export const letterhead = (no: number | string, right?: string) =>
-  `<header class="order__head"><span class="order__shop">${shopMark()}Glowblown hot shop</span><span>${right ?? ''}<span class="order__no"> No. ${no}</span></span></header>`;
+  `<header class="order__head"><span class="order__shop">${shopMark()}Glowblown hot shop</span><span>${right ?? ''}${no !== '' ? `<span class="order__no"> No. ${no}</span>` : ''}</span></header>`;
 
 export interface OrderSheetOpts {
   name: string;
