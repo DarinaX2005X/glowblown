@@ -105,6 +105,25 @@ export function furnaceFaceTexture(): THREE.CanvasTexture {
   return tex(c);
 }
 
+/** Glow of the furnace face around the mouth (emissive map): steel heated orange at the lip,
+ *  fading to nothing a hand's width out. Same UV layout as the face ring. */
+export function furnaceHeatTexture(mouthFrac: number): THREE.CanvasTexture {
+  const [c, g] = canvas(256, 256);
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, 256, 256);
+  const r0 = 128 * mouthFrac;
+  const grd = g.createRadialGradient(128, 128, r0, 128, 128, r0 + 128 * 0.42);
+  grd.addColorStop(0, 'rgba(255,140,60,1)');
+  grd.addColorStop(0.12, 'rgba(210,70,20,0.85)');
+  grd.addColorStop(0.45, 'rgba(90,20,6,0.35)');
+  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 /** Concrete floor with scale, scorch marks and old drips of glass. */
 export function floorTexture(): THREE.CanvasTexture {
   const [c, g] = canvas(512, 512);

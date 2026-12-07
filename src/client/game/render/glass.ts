@@ -162,7 +162,7 @@ void main() {
   // incandescence
   float hot = smoothstep(560.0, 880.0, T);
   // even a thin bubble wall of hot glass glows clearly: a floor on the emission keeps it liquid fire
-  float emitAmt = (0.22 + 0.78 * (1.0 - exp(-0.8 * path))) * (0.9 + 0.16 * cord);
+  float emitAmt = (0.38 + 0.62 * (1.0 - exp(-0.8 * path))) * (0.9 + 0.16 * cord);
   float graze = pow(1.0 - cosT, 1.4);
   // the skin cools first: grazing views see mostly skin, so the edge reads darker and redder
   float tShift = (cord - 0.5) * 30.0 - streak * 26.0 - graze * 210.0 + (1.0 - exp(-0.25 * path)) * 70.0;
@@ -182,7 +182,7 @@ void main() {
   vec3 R = reflect(-V, N);
   vec3 env = textureCube(uEnv, vec3(-R.x, R.yz)).rgb;
   vec3 diffEnv = textureCube(uEnv, vec3(-N.x, N.yz)).rgb;
-  trans = mix(trans, (diffEnv * 0.9 + vec3(0.05, 0.06, 0.07)) * tint, uOpal * 0.8);
+  trans = mix(trans, (diffEnv * 1.6 + vec3(0.2, 0.21, 0.2)) * tint, uOpal * 0.85);
   float F = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
   float cover = clamp(emitAmt * hot * 1.15, 0.0, 0.94);
   vec3 col = trans * (1.0 - F) * (1.0 - cover) + env * F * 1.25 + emitC;
@@ -203,6 +203,12 @@ void main() {
   // cold clear glass is greener and brighter where the path is long (the edge)
   col += vec3(0.02, 0.05, 0.04) * (1.0 - hot) * smoothstep(1.0, 4.0, path) * (1.0 - uOpal);
   col += seeds * (env * 0.5 + emitC * 0.6 + vec3(0.03));
+  // canes are dense coloured glass: they read as stripes of colour on cold glass and as darker,
+  // redder lines in the glow of hot glass
+  if (cane > 0.0) {
+    vec3 caneCol = uCaneColor * (0.1 + diffEnv * 1.1) + env * F + emitC * 0.45;
+    col = mix(col, caneCol, cane * 0.85);
+  }
   // a glint that runs along the piece once it has cooled (the clink)
   if (uGlint > 0.0 && uGlint < 1.0) {
     float g = exp(-pow((vU - uGlint) * 9.0, 2.0)) * pow(1.0 - cosT, 1.5);

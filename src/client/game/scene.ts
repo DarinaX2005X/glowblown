@@ -67,9 +67,9 @@ const GLOW_GAIN = 1.7;
  * glows above and behind him; the window is cut by the top-left corner.
  */
 const PLACE = {
-  tall: { salA: 0.85, salA0: 4, salB: -10, salScale: 0.8, mouthA: 12, mouthB: 80, mouthY: -6, winA: 18, winY: 16 },
-  square: { salA: 1.0, salA0: 12, salB: -2, salScale: 0.85, mouthA: 20, mouthB: 80, mouthY: -7, winA: 26, winY: 14 },
-  wide: { salA: 1.0, salA0: 18, salB: 6, salScale: 0.85, mouthA: 26, mouthB: 80, mouthY: -8, winA: 30, winY: 14 },
+  tall: { salA: 0.85, salA0: 4, salB: -10, salScale: 0.66, mouthA: 18, mouthB: 125, mouthY: -14, winA: 18, winY: 16 },
+  square: { salA: 1.0, salA0: 12, salB: -2, salScale: 0.85, mouthA: 30, mouthB: 125, mouthY: -15, winA: 26, winY: 14 },
+  wide: { salA: 1.0, salA0: 18, salB: 6, salScale: 0.85, mouthA: 40, mouthB: 125, mouthY: -16, winA: 30, winY: 14 },
 };
 
 type EndState = {
@@ -154,18 +154,23 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   pipeGroup.add(pipeHot);
   // a brass collar with notches near the hands: shows the pipe turning
   const collar = new THREE.Group();
-  const collarBody = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.7, 3.4, 20, 1), new THREE.MeshStandardMaterial({ color: 0x7a6440, roughness: 0.4, metalness: 0.85 }));
-  collarBody.rotation.z = Math.PI / 2;
-  collar.add(collarBody);
-  const notchMat = new THREE.MeshStandardMaterial({ color: 0xd8c89a, roughness: 0.35, metalness: 0.7 });
-  const notchGeos: THREE.BufferGeometry[] = [];
+  const tinted = (g: THREE.BufferGeometry, hex: number) => {
+    const ng = g.index ? g.toNonIndexed() : g;
+    const c = new THREE.Color(hex).convertSRGBToLinear();
+    const n = (ng.attributes['position'] as THREE.BufferAttribute).count;
+    const col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+    ng.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    return ng;
+  };
+  const collarParts = [tinted(new THREE.CylinderGeometry(1.7, 1.7, 3.4, 20, 1).rotateZ(Math.PI / 2), 0x7a6440)];
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2;
     const g = new THREE.BoxGeometry(3.5, 0.4, 0.6);
     g.applyMatrix4(new THREE.Matrix4().makeRotationX(a).setPosition(0, Math.cos(a) * 1.7, Math.sin(a) * 1.7));
-    notchGeos.push(g);
+    collarParts.push(tinted(g, 0xd8c89a));
   }
-  collar.add(new THREE.Mesh(mergeGeometries(notchGeos), notchMat));
+  collar.add(new THREE.Mesh(mergeGeometries(collarParts), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.8 })));
   collar.position.x = -22;
   pipeGroup.add(collar);
   // jacks: two rounded steel blades that close on the glass where the finger holds
@@ -200,7 +205,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   scene.add(salMount);
   let sal: Sal | null = null;
   try {
-    sal = createSal({ mount: salMount, scene, camera, fireLight, reducedMotion: reduced });
+    sal = createSal({ mount: salMount, scene, camera, fireLight, reducedMotion: reduced }, tier);
     sal.setQuality(tier);
   } catch (e) {
     console.error('[scene] Sal failed to load', e);
@@ -255,14 +260,23 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   // ---------------------------------------------------------------- layout
   /** Size of what the camera must hold: the order's vessel or the glass, whichever is larger. */
   function subject(): { L: number; R: number } {
-    const L = Math.max(target ? target.length : 0, glass.length, 8);
-    const R = Math.max(target ? target.maxR : 0, glass.maxR, 3.5);
+    // never frame tighter than a mid-sized flask: a 3 cm ornament still reads large, and Sal, the
+    // pipe and the furnace keep the size they have in the world instead of filling the screen
+    const L = Math.max(target ? target.length : 0, glass.length, 11);
+    const R = Math.max(target ? target.maxR : 0, glass.maxR, 4.5);
     return { L, R };
   }
 
+  /** Centre of what the camera holds: the middle of the real piece or vessel, padded sizes aside. */
+  function subjectCenter(): THREE.Vector3 {
+    const real = Math.max(target ? target.length : 0, glass.length, 4);
+    return new THREE.Vector3(real * 0.5 - 1, 0, 0);
+  }
+
   function corners(L: number, R: number): THREE.Vector3[] {
+    const c = subjectCenter();
     const out: THREE.Vector3[] = [];
-    for (const x of [-3, L + 1])
+    for (const x of [c.x - L * 0.5 - 1, c.x + L * 0.5 + 1])
       for (const y of [-R - 1, R + 1]) for (const z of [-R - 1, R + 1]) out.push(new THREE.Vector3(x, y, z));
     return out;
   }
@@ -273,7 +287,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const key = `${Math.round(L * 2)}:${Math.round(R * 2)}:${shot.fov}:${camera.aspect.toFixed(3)}`;
     if (key === subjectKey) return;
     subjectKey = key;
-    const c = new THREE.Vector3(L * 0.5 - 1, 0, 0);
+    const c = subjectCenter();
     const probe = camera.clone();
     solveFraming(probe, shot, c, corners(L, R), camGoal);
   }
@@ -284,7 +298,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     shot = shotFor(aspect);
     subjectKey = '';
     const { L, R } = subject();
-    const c = new THREE.Vector3(L * 0.5 - 1, 0, 0);
+    const c = subjectCenter();
     const cam = camera.clone();
     cam.aspect = aspect;
     const pos = solveFraming(cam, shot, c, corners(L, R));
@@ -304,22 +318,40 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const hangs = hanging ? Math.max(0, (target ? target.length : L) * 0.95 - 4) : 0;
     const tableY = -(Math.max(R + 5, hangs + 3, 9));
     const P = tall ? PLACE.tall : wide ? PLACE.wide : PLACE.square;
-    const seat = at(R * P.salA + P.salA0, P.salB, tableY + 4);
-    const mouth = at(R + P.mouthA, P.mouthB, P.mouthY);
-    const win = at(-(L * 0.5 + P.winA), P.mouthB + 56 - 1.5, P.winY);
+    // Sal is sized to the order, not to the room: next to a 3 cm ornament a full-size Sal would
+    // outweigh the drop, the main object of the screen
+    const realR = Math.max(target ? target.maxR : 0, 3);
+    const salK = THREE.MathUtils.clamp(realR / 6.5, 0.55, 1.15);
+    let seat = at(R * P.salA + P.salA0 * salK, P.salB * salK, tableY + 4 * salK);
+    if (tall) {
+      // phone: Sal sits where the frame has room, below and to the right of the order's vessel,
+      // never between the camera and the drop: the seat is where the ray through that screen
+      // point meets the table, and never nearer to the camera than the piece
+      const tanV = Math.tan(THREE.MathUtils.degToRad(shot.fov) / 2);
+      const dir = new THREE.Vector3(0.5 * tanV * aspect, -0.2 * tanV, -1).normalize().applyQuaternion(cam.quaternion);
+      const t = (tableY + 4 * salK - pos.y) / Math.min(-1e-3, dir.y);
+      const hitP = pos.clone().addScaledVector(dir, t);
+      const depthOf = (p: THREE.Vector3) => p.clone().sub(pos).dot(new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));
+      if (depthOf(hitP) >= depthOf(c) - 4) seat = hitP;
+    }
+    const rk = THREE.MathUtils.clamp(Math.max(R / 7, L / 17), 0.6, 1.3);
+    const mouth = at(R + P.mouthA * rk, P.mouthB * rk, P.mouthY * rk);
+    const win = at(-(L * 0.5 + P.winA * rk), (P.mouthB + 56 - 1.5) * rk, P.winY * rk);
     ws.thaw();
     ws.place({
       mouth,
       seat,
       window: win,
       tableY,
-      tableCenter: new THREE.Vector3(L * 0.5 + 4, tableY, 32),
+      tableCenter: new THREE.Vector3(c.x + 5, tableY, 32),
       floorY: tableY - 70,
       yaw: shot.yaw,
       camera: pos,
       work: c,
+      benchScale: salK,
+      roomScale: rk,
     });
-    salMount.scale.setScalar(P.salScale);
+    salMount.scale.setScalar(P.salScale * salK);
     ws.freeze();
     fx.mouth.copy(ws.mouthCenter);
     fx.mouthDir.set(0, 0, 1).transformDirection(ws.furnace.matrixWorld);
@@ -695,7 +727,10 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const tableTop = ws.tableBox.max.y;
     const drop = Math.max(0, -(tableTop + glass.maxR));
     tiltPivot.position.set(PIVOT_X, -drop * mv, 0);
-    tiltPivot.rotation.set(0, 0, -frame.tilt);
+    // the piece never sinks into the steel: tipping down stops where the tip would touch the table
+    const clearance = -tableTop - glass.maxR * 0.3 - 1;
+    const maxDown = clearance > 0 ? Math.asin(Math.min(1, clearance / Math.max(1, glass.length - PIVOT_X))) : 0;
+    tiltPivot.rotation.set(0, 0, -Math.min(frame.tilt, maxDown));
 
     // jacks ride on the glass at the bite
     jackVis += ((frame.jacksOn && !end ? 1 : 0) - jackVis) * Math.min(1, dt * 16);
@@ -938,9 +973,17 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
         return { x: s.x, y: s.y, r: projectedRadius(p, 9) };
       }
       case 'marver': {
-        const c = ws.tableBox.getCenter(new THREE.Vector3());
-        const s = toScreen(c);
-        return { x: s.x, y: s.y, r: projectedRadius(c, 20) };
+        // the patch of steel just under the piece, kept above the breath zone (the lowest third
+        // of a phone, the lowest quarter of a desktop) where the finger blows instead
+        const limit = lastH * (lastW < lastH ? 0.6 : 0.7);
+        const top = ws.tableBox.max.y;
+        const p = new THREE.Vector3(glassCenterW.x + 2, top, glassCenterW.z + 8);
+        let s = toScreen(p);
+        for (let i = 0; i < 12 && s.y > limit; i++) {
+          p.z -= 3;
+          s = toScreen(p);
+        }
+        return { x: s.x, y: s.y, r: projectedRadius(p, 6) };
       }
       case 'mouth': {
         const s = toScreen(ws.mouthCenter);
@@ -988,7 +1031,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   }
 
   // internals for the render lab and screenshot scripts (not part of the contract)
-  const debug = { camera, scene, ws, glass, ghost, fx, pipeline, salMount, tiltPivot, layout };
+  const debug = { camera, scene, ws, glass, ghost, fx, pipeline, salMount, tiltPivot, layout, sillPiece };
 
   return {
     _debug: debug,

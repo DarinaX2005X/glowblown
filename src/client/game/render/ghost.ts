@@ -15,11 +15,13 @@ attribute float aS;
 attribute float aU;
 varying float vS;
 varying float vU;
+varying float vR;
 varying vec3 vWorld;
 varying vec3 vN;
 void main() {
   vS = aS;
   vU = aU;
+  vR = length(position.yz);
   vec4 w = modelMatrix * vec4(position, 1.0);
   vWorld = w.xyz;
   vN = normalize(mat3(modelMatrix) * normal);
@@ -36,6 +38,7 @@ uniform vec3 uCold;
 uniform vec3 uCenter;
 varying float vS;
 varying float vU;
+varying float vR;
 varying vec3 vWorld;
 varying vec3 vN;
 ${glslRoomReflections}
@@ -52,17 +55,27 @@ void main() {
   float a = atan(dot(d, camU), dot(d, camR) * 0.6);
   float dash = smoothstep(0.1, 0.16, abs(fract(a / 6.2831853 * 16.0) - 0.5));
   float reach = texture2D(uReach, vec2(vU, 0.5)).r;
-  float rim = smoothstep(0.72, 0.96, 1.0 - c);
-  vec3 col = uLine * (rim * dash * 0.4 + edge * 0.03);
-  // a faint glass body: the window and the furnace caught on its surface
+  // the thin neck where the pipe holds the piece is not drawn: it would be two lines over the drop
+  float body = smoothstep(1.9, 2.8, vR);
+  float rim = smoothstep(0.72, 0.96, 1.0 - c) * body;
+  // layer 1: a faint glass body (the window and the furnace caught on its surface)
   vec3 R = reflect(-V, N);
-  col += vec3(0.45, 0.6, 0.85) * windowSeen(vWorld, R) * 0.3;
-  col += vec3(1.0, 0.55, 0.25) * mouthSeen(vWorld, R) * 0.25;
-  // filled bands of the order light up in cold glass green
-  col += uCold * reach * (0.06 + 0.7 * rim + 0.25 * edge);
-  col *= uAlpha;
-  col = mix(col, col * 0.4, uDone);
-  gl_FragColor = vec4(col, 1.0);
+  vec3 col = vec3(0.45, 0.6, 0.85) * windowSeen(vWorld, R) * 0.5 + vec3(1.0, 0.55, 0.25) * mouthSeen(vWorld, R) * 0.4;
+  float alpha = clamp(max(col.r, max(col.g, col.b)), 0.0, 0.35) + edge * 0.06 * body;
+  col = mix(uLine, col / max(alpha, 1e-3), step(1e-3, alpha) * 0.5);
+  // layer 2: the drawing line, dashed, the colour of text
+  float line = rim * dash * 0.55;
+  col = mix(col, uLine, line / max(line + alpha, 1e-3));
+  alpha = max(alpha, line);
+  // layer 3: where the hot glass has reached the wall it turns solid cold glass green, a band of
+  // faint fill and a solid line: drawn over the hot glass, so it reads even on the glow
+  float lit = reach * body;
+  float litRim = smoothstep(0.55, 0.9, 1.0 - c) * lit;
+  float litA = max(litRim, lit * 0.3);
+  col = mix(col, uCold, clamp(litA * 2.0, 0.0, 1.0));
+  alpha = max(alpha, litA * 0.95);
+  alpha *= uAlpha * (1.0 - 0.6 * uDone);
+  gl_FragColor = vec4(col, alpha);
 }
 `;
 
@@ -116,9 +129,12 @@ export class Ghost {
         uCenter: { value: new THREE.Vector3() },
       },
       transparent: true,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
-      side: THREE.DoubleSide,
+      // drawn over the glass like a drawing over a photo: when the hot glass reaches the wall it is
+      // inside or on it, and the lit band must still be seen. Only the near half (front faces).
+      depthTest: false,
+      side: THREE.FrontSide,
     });
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.mat);
     this.mesh.frustumCulled = false;
@@ -191,7 +207,7 @@ export class Ghost {
       for (let j = 0; j < SEG; j++) {
         const a = k * (SEG + 1) + j;
         const b = a + SEG + 1;
-        idx.push(a, b, a + 1, b, b + 1, a + 1);
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
       }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
