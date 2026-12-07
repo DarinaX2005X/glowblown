@@ -41,6 +41,8 @@ export type LayerTargets = {
   sizzleGain: number;
   /** Furnace and fire crackles per second. */
   crackleRate: number;
+  /** Level of the looped crackle of Sal's fire (0..1), which needs no nodes per tick. */
+  crackleBed: number;
 };
 
 export function layerTargets(f: AudioFrame): LayerTargets {
@@ -73,6 +75,7 @@ export function layerTargets(f: AudioFrame): LayerTargets {
     fireHiss: 0.05 * fire,
     sizzleGain: 0.07 * pinch * (0.3 + 0.7 * heat) * on,
     crackleRate: (0.4 + 3 * heat) * on + 38 * fire,
+    crackleBed: fire,
   };
 }
 

@@ -20,8 +20,14 @@ export type Readout = {
   fill: number;
   /** Glass pokes outside the order somewhere. */
   over: boolean;
-  /** Hottest glass of the body, degrees C (heat words and interface light follow it). */
+  /** Hottest glass of the body, degrees C (interface light and sound follow it). */
   maxC: number;
+  /**
+   * How hot the glass looks, degrees C: its surface averaged by area, a thin wall counted cooler
+   * because it glows less (the shader's emission). A big thin bubble reads dark while the gather
+   * at the pipe is still hot; the heat word and Sal's call for fire follow this, not maxC.
+   */
+  glowC: number;
   /** Breath pressure inside, 0..1 (mouthpiece ring). */
   pressure: number;
   /** Thinnest wall close to bursting, 0..1. */
@@ -61,12 +67,34 @@ export function readout(order: Order, session: Session): Readout {
     fill: f.fillPm / 1000,
     over: f.overPm > 40,
     maxC: v.maxT,
+    glowC: lookC(v),
     pressure: clamp01(v.pressure),
     danger: clamp01(v.thin),
     spin: clamp01(Math.abs(v.omega) / SPIN_FULL),
     sag: clamp01(v.sag),
     charges,
   };
+}
+
+/**
+ * The temperature the glass shows: outer surface weighted by area (r·dz), each ring shifted the
+ * way the glass shader shifts it (a thin wall emits less and reads cooler, a thick one hotter).
+ */
+function lookC(v: SimView): number {
+  const n = v.r.length;
+  let sum = 0;
+  let w = 0;
+  for (let i = 0; i < n; i++) {
+    const r = v.r[i] ?? 0;
+    if (r < 0.05) continue;
+    const dz = i === 0 ? (v.z[1] ?? 0) - (v.z[0] ?? 0) : (v.z[i] ?? 0) - (v.z[i - 1] ?? 0);
+    const a = r * Math.max(0.01, Math.abs(dz));
+    const h = Math.max(0, v.h[i] ?? 0);
+    const t = (v.T[i] ?? 25) + 70 * (1 - Math.exp(-0.5 * h)) - 90 * Math.exp(-1.6 * h);
+    sum += t * a;
+    w += a;
+  }
+  return w > 0 ? Math.min(v.maxT, sum / w) : v.maxT;
 }
 
 /** Events since the last call; empty while the sim has no drain(). Must be called every frame. */
@@ -104,6 +132,7 @@ function scaffoldReadout(order: Order, session: Session): Readout {
     fill: total > 0 ? inside / total : 0,
     over: total > 0 && outside / total > 0.04,
     maxC: tMax,
+    glowC: tMax,
     pressure,
     danger: clamp01((0.0016 - hMin) / 0.0012) * clamp01(pressure * 2.5),
     spin: clamp01(Math.abs(s.omega) / 6),

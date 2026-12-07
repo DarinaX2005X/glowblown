@@ -33,8 +33,10 @@ const frag = /* glsl */ `
 uniform sampler2D uReach;
 uniform float uAlpha;
 uniform float uDone;
+uniform float uPx;
 uniform vec3 uLine;
 uniform vec3 uCold;
+uniform vec3 uSoot;
 uniform vec3 uCenter;
 varying float vS;
 varying float vU;
@@ -47,33 +49,45 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   if (!gl_FrontFacing) N = -N;
   float c = abs(dot(N, V));
-  float edge = pow(1.0 - c, 3.0);
+  // distance to the silhouette in pixels, from how fast the facing changes on screen: the outline
+  // keeps one width on a phone and a desktop, near and far
+  float px = c / max(fwidth(c), 1e-4) * 0.5;
   // dashes around the outline as the eye sees it: sixteen around, eight per side, like the drawing
   vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
   vec3 d = vWorld - uCenter;
   float a = atan(dot(d, camU), dot(d, camR) * 0.6);
-  float dash = smoothstep(0.1, 0.16, abs(fract(a / 6.2831853 * 16.0) - 0.5));
+  float dash = smoothstep(0.17, 0.21, abs(fract(a / 6.2831853 * 16.0) - 0.5));
   float reach = texture2D(uReach, vec2(vU, 0.5)).r;
   // the thin neck where the pipe holds the piece is not drawn: it would be two lines over the drop
   float body = smoothstep(1.9, 2.8, vR);
-  float rim = smoothstep(0.72, 0.96, 1.0 - c) * body;
-  // layer 1: a faint glass body (the window and the furnace caught on its surface)
+  float w = 1.25 * uPx;
+  // layer 1: the vessel as faint cold glass, a fresnel edge and the window caught on it
   vec3 R = reflect(-V, N);
-  vec3 col = vec3(0.45, 0.6, 0.85) * windowSeen(vWorld, R) * 0.5 + vec3(1.0, 0.55, 0.25) * mouthSeen(vWorld, R) * 0.4;
-  float alpha = clamp(max(col.r, max(col.g, col.b)), 0.0, 0.35) + edge * 0.06 * body;
-  col = mix(uLine, col / max(alpha, 1e-3), step(1e-3, alpha) * 0.5);
-  // layer 2: the drawing line, dashed, the colour of text
-  float line = rim * dash * 0.55;
-  col = mix(col, uLine, line / max(line + alpha, 1e-3));
-  alpha = max(alpha, line);
-  // layer 3: where the hot glass has reached the wall it turns solid cold glass green, a band of
-  // faint fill and a solid line: drawn over the hot glass, so it reads even on the glow
+  float fres = pow(1.0 - c, 3.0);
+  vec3 col = vec3(0.62, 0.78, 0.95);
+  float alpha = (0.035 + 0.22 * fres) * body;
+  float win = windowSeen(vWorld, R) * 0.35 + mouthSeen(vWorld, R) * 0.25;
+  col = mix(col, vec3(1.0, 0.9, 0.8), clamp(win, 0.0, 1.0));
+  alpha = max(alpha, clamp(win, 0.0, 0.3) * body);
+  // layer 2: the drawing line on the silhouette, dashed, the colour of text, on a thin soot halo
+  // so it reads over the glow of the hot glass as well as over the dark room
+  float core = 1.0 - smoothstep(w, w + 1.0, px);
+  float halo = 1.0 - smoothstep(w + 1.0, w + 1.0 + 1.6 * uPx, px);
+  float on = dash * body;
+  col = mix(col, uSoot, halo * on * 0.9);
+  alpha = max(alpha, halo * on * 0.45);
+  col = mix(col, uLine, core * on);
+  alpha = max(alpha, core * on * 0.92);
+  // layer 3: where the hot glass has reached the wall that stretch of the outline becomes solid,
+  // wider and cold green, with a glow inside it: drawn over the hot glass
   float lit = reach * body;
-  float litRim = smoothstep(0.55, 0.9, 1.0 - c) * lit;
-  float litA = max(litRim, lit * 0.3);
-  col = mix(col, uCold, clamp(litA * 2.0, 0.0, 1.0));
-  alpha = max(alpha, litA * 0.95);
+  float litCore = (1.0 - smoothstep(w * 1.7, w * 1.7 + 1.0, px)) * lit;
+  float litGlow = (1.0 - smoothstep(w * 1.7, w * 1.7 + 6.0 * uPx, px)) * lit;
+  col = mix(col, uCold * 0.5, litGlow * (1.0 - litCore) * 0.6);
+  alpha = max(alpha, litGlow * 0.4);
+  col = mix(col, uCold, litCore);
+  alpha = max(alpha, litCore);
   alpha *= uAlpha * (1.0 - 0.6 * uDone);
   gl_FragColor = vec4(col, alpha);
 }
@@ -124,8 +138,10 @@ export class Ghost {
         uReach: { value: this.reachTex },
         uAlpha: { value: 1 },
         uDone: { value: 0 },
+        uPx: { value: 1 },
         uLine: { value: new THREE.Color('#f4eee6').convertSRGBToLinear() },
-        uCold: { value: new THREE.Color('#8fe0c8').convertSRGBToLinear().multiplyScalar(1.4) },
+        uCold: { value: new THREE.Color('#8fe0c8').convertSRGBToLinear().multiplyScalar(1.5) },
+        uSoot: { value: new THREE.Color('#0e0a09').convertSRGBToLinear() },
         uCenter: { value: new THREE.Vector3() },
       },
       transparent: true,
@@ -276,6 +292,11 @@ export class Ghost {
   updateCenter(): void {
     this.group.updateWorldMatrix(true, false);
     (this.mat.uniforms['uCenter']!.value as THREE.Vector3).set(this.length * 0.5, 0, 0).applyMatrix4(this.group.matrixWorld);
+  }
+
+  /** Render pixels per CSS pixel (pixel ratio times the dynamic resolution), for the line width. */
+  setPixel(px: number): void {
+    this.mat.uniforms['uPx']!.value = px;
   }
 
   setAlpha(a: number, done = 0): void {

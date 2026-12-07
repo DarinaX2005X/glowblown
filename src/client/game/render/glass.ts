@@ -10,7 +10,7 @@ import { glslHeat } from './heat';
 import type { GlassFrame } from './simView';
 
 export const RINGS = 64;
-export const SEG = 36;
+export const SEG = 48;
 
 export const glslNoise = /* glsl */ `
 float hash31(vec3 p) {
@@ -88,6 +88,23 @@ float windowSeen(vec3 P, vec3 R) {
   float bars = smoothstep(0.0, 0.045, bar.x) * smoothstep(0.0, 0.03, bar.y);
   return inside * mix(0.25, 1.0, bars) * (0.75 + 0.25 * q.y);
 }
+// The window glint every glossy surface shows: a small barred pane reflected high on the side of the
+// piece facing the window, fixed to the eye (a reflection does not turn with the glass). Taken in
+// view space so it is there in every shot, whatever the real window does in the mirror direction.
+float windowGlint(vec3 nView, vec2 size) {
+  vec3 Rv = reflect(vec3(0.0, 0.0, -1.0), nView);
+  vec3 W = normalize(vec3(-0.5, 0.62, 0.6));
+  vec3 wr = normalize(cross(vec3(0.0, 1.0, 0.0), W));
+  vec3 wu = cross(W, wr);
+  float facing = dot(Rv, W);
+  if (facing < 0.6) return 0.0;
+  vec2 q = vec2(dot(Rv, wr), dot(Rv, wu)) / size;
+  float edge = 0.12;
+  float inside = (1.0 - smoothstep(1.0 - edge, 1.0, abs(q.x))) * (1.0 - smoothstep(1.0 - edge, 1.0, abs(q.y)));
+  // one mullion and one transom: a window, not a dot
+  float bars = smoothstep(0.05, 0.12, abs(q.x)) * smoothstep(0.04, 0.1, abs(q.y + 0.12));
+  return inside * mix(0.3, 1.0, bars) * (0.8 + 0.2 * q.y);
+}
 // the round furnace mouth seen in direction R
 float mouthSeen(vec3 P, vec3 R) {
   vec3 d = uMouthPos - P;
@@ -117,6 +134,8 @@ uniform float uGlowGain;
 uniform float uGlint;
 uniform float uRefract;
 uniform float uAbsorb;
+uniform float uMaxT;
+uniform float uMaxR;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vObj;
@@ -145,13 +164,20 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   if (!gl_FrontFacing) N = -N;
   float cosT = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float T = mix(vTemp, 22.0, uCool);
+  // The colour of the glass is the game's main gauge: it follows the hottest part of the piece
+  // (what the coach reads), so a thin wall never looks set while the piece is still workable.
+  float T = mix(max(vTemp, uMaxT - 130.0), 22.0, uCool);
   float path = shellPath(max(vRad, 0.25), max(vThick, 0.04), cosT);
   float ang = atan(vObj.z, vObj.y);
-  // cords: streaks of slightly different glass running along the piece; they turn with the pipe
+  // cords: slightly different glass inside the wall, soft clouds that turn with the pipe
   float cord = vnoise(vec3(vObj.x * 0.35, cos(ang) * 1.6, sin(ang) * 1.6) + vec3(0.0, 0.0, 3.1)) * 0.65
              + vnoise(vObj * vec3(1.1, 3.2, 3.2)) * 0.35;
-  float streak = smoothstep(0.55, 0.95, abs(sin(ang * 3.0 + cord * 2.4 + vObj.x * 0.08)));
+  // threads: fine lines in the wall along the meridians, wavy, gone where they would bunch up at
+  // the tip or the neck (there they would read as the spokes of a wheel)
+  float ringR = length(vObj.yz) / max(uMaxR, 0.5);
+  float wav = vnoise(vec3(vObj.x * 0.6, ang * 1.3, 7.0)) - 0.5;
+  float thr = abs(fract(ang * 1.4323945 + wav * 0.9 + vObj.x * 0.015) - 0.5);
+  float streak = (1.0 - smoothstep(0.012, 0.05, thr)) * smoothstep(0.45, 0.8, ringR) * (0.5 + 0.5 * cord);
   float seeds = smoothstep(0.9965, 0.9995, hash31(floor(vObj * 7.0)));
   // colour canes laid on the gather; twist comes from the simulation
   float cane = 0.0;
@@ -163,13 +189,16 @@ void main() {
   // incandescence
   float hot = smoothstep(560.0, 880.0, T);
   // even a thin bubble wall of hot glass glows clearly: a floor on the emission keeps it liquid fire
-  float emitAmt = (0.38 + 0.62 * (1.0 - exp(-0.8 * path))) * (0.9 + 0.16 * cord);
+  float emitAmt = (0.58 + 0.42 * (1.0 - exp(-0.8 * path))) * (0.9 + 0.16 * cord);
   float graze = pow(1.0 - cosT, 1.4);
   // the skin cools first: grazing views see mostly skin, so the edge reads darker and redder
-  float tShift = (cord - 0.5) * 30.0 - streak * 26.0 - graze * 210.0 + (1.0 - exp(-0.25 * path)) * 70.0;
+  float tShift = (cord - 0.5) * 30.0 - streak * 22.0 - graze * 190.0 + (1.0 - exp(-0.25 * path)) * 70.0;
   float Te = T + tShift;
   float darkGlass = 1.0 - 0.55 * smoothstep(0.2, 0.7, 1.0 - dot(uTint, vec3(0.333)));
-  vec3 emitC = glowChroma(Te) * glowIntensity(Te) * uGlowGain * emitAmt * darkGlass * (1.0 - 0.45 * cane) * (1.0 - 0.35 * uOpal);
+  // brightness: the kit curve, lifted through the stiffening band so 700–850 °C still reads as a
+  // dull red glow (still glass you can work), and only below that goes dark
+  float glowB = glowIntensity(Te) + 0.2 * smoothstep(620.0, 860.0, Te);
+  vec3 emitC = glowChroma(Te) * glowB * uGlowGain * emitAmt * darkGlass * (1.0 - 0.45 * cane) * (1.0 - 0.35 * uOpal);
   // what is behind, bent by the glass (the copy of the scene already holds the inner wall)
   // (the frame may fill only the lower-left uView part of its target: dynamic resolution)
   vec2 suv = gl_FragCoord.xy / uRes;
@@ -178,32 +207,38 @@ void main() {
   vec3 behind = texture2D(uScene, clamp(suv - off, vec2(0.001), uView - 0.001)).rgb;
   vec3 tint = mix(uTint, uRuby, clamp(vDose, 0.0, 1.0));
   tint = mix(tint, uCaneColor, cane * 0.85);
-  vec3 absorb = exp(-path * (vec3(1.0) - tint) * uAbsorb - path * 0.01);
-  vec3 trans = behind * absorb;
+  // a blown wall is thin: most of the light passes, tinted by the sort; the colour deepens where
+  // the path through the glass is long (the edge, a thick base), never to black
+  float pathA = min(path, 1.6) + 0.25 * max(path - 1.6, 0.0);
+  vec3 absorb = exp(-pathA * (vec3(1.0) - tint) * uAbsorb * 0.55);
+  // a curved piece is a lens: it gathers the bright things behind it
+  vec3 trans = behind * absorb * 1.18;
   // opal: milky, light scatters inside instead of passing
   vec3 R = reflect(-V, N);
   vec3 env = textureCube(uEnv, vec3(-R.x, R.yz)).rgb;
   vec3 diffEnv = textureCube(uEnv, vec3(-N.x, N.yz)).rgb;
   trans = mix(trans, (diffEnv * 1.6 + vec3(0.2, 0.21, 0.2)) * tint, uOpal * 0.85);
   float F = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
-  float cover = clamp(emitAmt * hot * 1.15, 0.0, 0.94);
-  vec3 col = trans * (1.0 - F) * (1.0 - cover) + env * F * 1.25 + emitC;
-  // sharp reflections: the night window (cool) and the furnace mouth (warm), on hot and cold alike
+  float cover = clamp(emitAmt * hot * 1.2, 0.0, 0.96);
+  vec3 col = trans * (1.0 - F) * (1.0 - cover) + env * F * mix(1.0, 0.6, hot) + emitC;
+  // reflections of the room: the night window (cool) and the furnace mouth (warm)
   float win = windowSeen(vWorld, R);
   float mouth = mouthSeen(vWorld, R);
   float specF = 0.08 + 0.92 * pow(1.0 - cosT, 3.0);
-  col += vec3(0.55, 0.72, 1.0) * win * (0.9 + 1.1 * specF) * (1.0 - 0.15 * hot);
-  col += vec3(1.0, 0.62, 0.3) * mouth * (1.6 + 3.0 * specF);
-  // and one small hard highlight of the moonlit window that every glossy surface shows
-  vec3 Lw = normalize(uWinPos - vWorld);
-  float hw = pow(max(dot(N, normalize(Lw + V)), 0.0), 220.0);
-  col += vec3(0.75, 0.88, 1.0) * hw * 6.0;
-  // a thin bright rim at grazing angles keeps the form against the dark room
-  float rim = pow(1.0 - cosT, 4.0);
-  col += (env * 0.8 + vec3(0.03, 0.045, 0.05)) * rim * (1.0 - 0.6 * hot);
-  col += glowChroma(T) * glowIntensity(T) * rim * 0.35 * hot;
-  // cold clear glass is greener and brighter where the path is long (the edge)
-  col += vec3(0.02, 0.05, 0.04) * (1.0 - hot) * smoothstep(1.0, 4.0, path) * (1.0 - uOpal);
+  col += vec3(0.55, 0.72, 1.0) * win * (0.5 + 0.9 * specF) * (1.0 - 0.3 * hot);
+  col += vec3(1.0, 0.62, 0.3) * mouth * (1.2 + 2.6 * specF);
+  // the one sharp window glint: it is what makes the drop wet and the cold piece glass
+  float glint = windowGlint(vn, vec2(0.15, 0.21));
+  col += mix(vec3(0.8, 0.9, 1.0) * 3.2, vec3(1.0, 0.97, 0.92) * 7.0, hot) * glint;
+  // a second, softer warm glint low on the furnace side
+  float glint2 = windowGlint(vec3(-vn.x, -vn.y, vn.z), vec2(0.3, 0.12));
+  col += vec3(1.0, 0.6, 0.3) * glint2 * mix(0.35, 0.9, hot);
+  // a thin bright line right on the silhouette: the room caught at a grazing angle. Inside it the
+  // hot skin is darker and redder (tShift above), the cold edge greener and lighter.
+  float edgeL = pow(1.0 - cosT, 7.0);
+  col += mix(env * 0.9 + vec3(0.05, 0.07, 0.07), vec3(1.0, 0.82, 0.62) * 1.4, hot) * edgeL;
+  float band = smoothstep(0.45, 0.85, 1.0 - cosT) * (1.0 - smoothstep(0.9, 0.99, 1.0 - cosT));
+  col += (tint * vec3(0.55, 1.0, 0.8)) * band * 0.07 * (1.0 - hot) * (1.0 - uOpal);
   col += seeds * (env * 0.5 + emitC * 0.6 + vec3(0.03));
   // canes are dense coloured glass: they read as stripes of colour on cold glass and as darker,
   // redder lines in the glow of hot glass
@@ -239,6 +274,7 @@ const innerFrag = /* glsl */ `
 uniform samplerCube uEnv;
 uniform float uGlowGain;
 uniform float uCool;
+uniform float uMaxT;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vObj;
@@ -254,7 +290,7 @@ void main() {
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(cameraPosition - vWorld);
   float cosT = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float T = mix(vTemp, 22.0, uCool);
+  float T = mix(max(vTemp, uMaxT - 130.0), 22.0, uCool);
   float rim = pow(1.0 - cosT, 2.0);
   vec3 c = glowChroma(T) * glowIntensity(T) * uGlowGain * (0.08 + 0.32 * rim) * clamp(vThick * 1.5, 0.2, 1.0);
   vec3 R = reflect(-V, N);
@@ -361,12 +397,14 @@ export class GlassMesh {
         uGlint: { value: 0 },
         uRefract: { value: 1 },
         uAbsorb: { value: 0.3 },
+        uMaxT: { value: 0 },
+        uMaxR: { value: 2 },
       },
     });
     this.innerMat = new THREE.ShaderMaterial({
       vertexShader: glassVert,
       fragmentShader: innerFrag,
-      uniforms: { uEnv: { value: env }, uGlowGain: { value: 1 }, uCool: { value: 0 } },
+      uniforms: { uEnv: { value: env }, uGlowGain: { value: 1 }, uCool: { value: 0 }, uMaxT: { value: 0 } },
       transparent: true,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -430,6 +468,9 @@ export class GlassMesh {
     }
     this.maxR = maxR;
     this.length = maxZ;
+    this.outerMat.uniforms['uMaxT']!.value = f.maxT;
+    this.outerMat.uniforms['uMaxR']!.value = maxR;
+    this.innerMat.uniforms['uMaxT']!.value = f.maxT;
     this.fill(this.outer.geometry, false);
     this.fill(this.inner.geometry, true);
     this.center.set(maxZ * 0.5, 0, 0);

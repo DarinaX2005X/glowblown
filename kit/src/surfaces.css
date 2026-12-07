@@ -46,6 +46,7 @@
 .demo-sheet { width: 300px; }
 .demo-coupons { width: 300px; display: grid; gap: var(--s-3); }
 .hint-demo { position: relative; width: 200px; height: 80px; }
+.hint-demo--tall { height: 120px; }
 .hint-demo .hint { left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .callout-demo { position: relative; width: 220px; height: 90px; }
 .callout-demo .callout { left: 30px; top: 10px; }

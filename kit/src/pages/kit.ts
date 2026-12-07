@@ -4,7 +4,7 @@ import { GLOW_STOPS, heatState } from '../object/heat';
 import { FORMS, FORM_NAMES, GLASS, attempt, type FormKey, type GlassKey } from '../object/profiles';
 import { salamanderSvg, type Mood } from '../object/salamander';
 import { board, day, me, today } from '../sample';
-import { button, callout, checks, field, hintPress, hintSwipe, iconButton, letterhead, logRow, mouthpiece, signs, streak, stubPair, tabs, tag, tape, tblock } from '../ui/components';
+import { button, callout, checks, field, hintPress, hintTurn, iconButton, letterhead, logRow, mouthpiece, signs, streak, stubPair, tabs, tag, tape, tblock } from '../ui/components';
 import { icon } from '../ui/icons';
 import { introOrder } from '../ui/workshop';
 
@@ -131,7 +131,7 @@ export function render(root: HTMLElement) {
         <figure>${mouthpiece(0)}<figcaption>Ready</figcaption></figure>
         <figure>${mouthpiece(0.55, 'blowing')}<figcaption>Blowing</figcaption></figure>
         <figure>${mouthpiece(0.93, 'danger')}<figcaption>About to burst</figcaption></figure>
-        <figure><div class="hint-demo">${hintSwipe(180)}</div><figcaption>Swipe across the glass</figcaption></figure>
+        <figure><div class="hint-demo hint-demo--tall">${hintTurn(40)}</div><figcaption>Swipe across the glass to turn it</figcaption></figure>
         <figure><div class="hint-demo">${hintPress()}</div><figcaption>Hold</figcaption></figure>
         <figure><div class="callout-demo">${callout('Stiffening', 'reheat soon', { setting: true })}</div><figcaption>Tied to Sal</figcaption></figure>
         <figure><div style="display:flex;gap:12px;align-items:center">${iconButton('soundOn', 'Sound on')}${iconButton('soundOff', 'Sound off', { pressed: true })}${iconButton('back', 'Back')}<span class="key">Space</span><span class="key">F</span></div><figcaption>Tools and keys</figcaption></figure>

@@ -20,7 +20,7 @@ import { Board } from '../board/Board';
 import { Shelf } from '../shelf/Shelf';
 import type { PostKind } from './actions';
 import { grabFrame, makeCard } from './card';
-import { clock, fitPct, glassKey, html, kitProfile, REMARK, stands } from './format';
+import { clock, FIRST_WORD, fitPct, glassKey, html, kitProfile, REMARK, sizeAgainst, stands } from './format';
 import { Slip } from './Slip';
 
 export type Sent =
@@ -130,11 +130,17 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
     [order, resKey]
   );
 
-  const checks: Array<[string, boolean]> = [
-    ['Survived cooling', intact],
-    ['Fit over 90%', intact && res.matchPm >= 900],
-    ...order.conditions.map((c, i): [string, boolean] => [conditionText(c), intact && (res.conditions[i] ?? false)]),
-  ];
+  const checks: Array<[string, boolean]> = apprentice
+    ? // the practice ball is marked only for what went right
+      ([
+        ['Survived cooling', intact],
+        ['Fit over 90%', intact && res.matchPm >= 900],
+      ] as Array<[string, boolean]>).filter(([, on]) => on)
+    : [
+        ['Survived cooling', intact],
+        ['Fit over 90%', intact && res.matchPm >= 900],
+        ...order.conditions.map((c, i): [string, boolean] => [conditionText(c), intact && (res.conditions[i] ?? false)]),
+      ];
   const masterWord = order.kind === 'commission' ? 'Author' : 'Master';
   const cells: Array<[string, string]> = apprentice
     ? []
@@ -151,6 +157,13 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
         : `Better than ${ok.percentile}% of today's ${ok.players} glassblowers`
       : '';
   const remark = apprentice && intact ? 'Your first piece' : REMARK[res.outcome];
+  // the first piece gets no figure: the master says what came out, the drawing shows it
+  const first: [string, string] | null = apprentice
+    ? whole
+      ? FIRST_WORD[sizeAgainst(res.profile, order.target)]
+      : FIRST_FAIL[res.outcome] ?? ['', '']
+    : null;
+  const nextOrder = apprentice ? (init?.order.title ?? null) : null;
 
   /** The card is drawn when a slip opens, so the post can go on the same click. */
   const prepareCard = async () => {
@@ -231,22 +244,39 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
               <i dangerouslySetInnerHTML={html(shopMark())} />
               {order.title}
             </span>
-            {order.dayNumber > 0 && <span className="order__no">No. {order.dayNumber}</span>}
+            {apprentice ? <span className="order__no">Practice</span> : order.dayNumber > 0 && <span className="order__no">No. {order.dayNumber}</span>}
           </div>
 
           <div className="wk-rsheet__top">
-            <figure className="order__drawing wk-rsheet__drawing" dangerouslySetInnerHTML={html(drawing)} />
+            {apprentice ? (
+              <figure className="order__drawing wk-rsheet__drawing af-drawing">
+                <span dangerouslySetInnerHTML={html(drawing)} />
+                <figcaption className="af-drawing__legend" aria-hidden="true">
+                  <span>yours</span>
+                  <span>order</span>
+                </figcaption>
+              </figure>
+            ) : (
+              <figure className="order__drawing wk-rsheet__drawing" dangerouslySetInnerHTML={html(drawing)} />
+            )}
             <div className="wk-rsheet__marks">
               <h2 id="wk-remark" className="remark">
                 {remark}
               </h2>
-              <div className="mark">
-                <span className="mark__value">
-                  {fit}
-                  <small>%</small>
-                </span>
-                <span className="mark__caption">{caption}</span>
-              </div>
+              {first ? (
+                <div className="mark af-first">
+                  <span className="af-first__word">{first[0]}</span>
+                  <span className="mark__caption">{first[1]}</span>
+                </div>
+              ) : (
+                <div className="mark">
+                  <span className="mark__value">
+                    {fit}
+                    <small>%</small>
+                  </span>
+                  <span className="mark__caption">{caption}</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -267,7 +297,8 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
             </div>
           )}
 
-          <ul className={`checks wk-rsheet__checks${order.conditions.length === 0 ? ' af-checks--plain' : ''}`}>
+          {checks.length > 0 && (
+          <ul className={`checks wk-rsheet__checks${order.conditions.length === 0 || apprentice ? ' af-checks--plain' : ''}`}>
             {checks.map(([w, on], i) => (
               <li key={w} className={`check${on ? ' is-met' : ''}${i < 2 ? ' af-check--plain' : ''}`}>
                 <span className="check__box" aria-hidden="true" dangerouslySetInnerHTML={html(on ? hand.tick() : hand.cross())} />
@@ -276,6 +307,13 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
               </li>
             ))}
           </ul>
+          )}
+          {nextOrder && (
+            <p className="af-next">
+              <span className="field__label">Next</span>
+              <span className="af-next__text">Today’s order, {nextOrder}. This one counts.</span>
+            </p>
+          )}
 
           {cells.length > 0 && (
             <dl className="tblock wk-rsheet__block" style={{ ['--cols' as string]: cells.length }}>
@@ -370,6 +408,13 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
     </>
   );
 }
+
+/** The practice ball that did not come off whole: what happened and what to do next time. */
+const FIRST_FAIL: Partial<Record<ReplayResult['outcome'], [string, string]>> = {
+  burst: ['Blown too far', 'Let go of the breath when the dial turns red'],
+  dropped: ['It slid off the pipe', 'Keep the pipe turning and the drop stays on'],
+  unfinished: ['It set on the pipe', 'When the glass darkens, Sal’s fire brings it back'],
+};
 
 const COUPON: Record<PostKind, { label: string; icon: () => string }> = {
   challenge: { label: 'Challenge', icon: () => icon.challenge() },

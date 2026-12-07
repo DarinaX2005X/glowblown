@@ -54,6 +54,19 @@
 
 .af-login { display: grid; gap: var(--s-1); justify-items: start; color: var(--c-ink); }
 
+/* the first piece: what came out, by hand, instead of a figure */
+.af-first { gap: var(--s-1); }
+.af-first__word { font: var(--t-hand); font-size: 30px; line-height: 1; font-variation-settings: var(--hand-axes); color: var(--c-ink); text-wrap: balance; }
+.af-drawing { position: relative; display: grid; justify-items: center; gap: 2px; height: auto !important; }
+.af-drawing > span, .af-drawing > span svg { display: block; width: 92px; height: 116px; }
+.af-drawing__legend { display: flex; justify-content: space-between; width: 100%; padding: 0 8px; font: var(--t-note); color: var(--c-ink-quiet); }
+.af-next { display: grid; gap: 2px; margin: 0; padding-top: var(--s-2); border-top: 1px dashed var(--c-paper-rule); }
+.af-next__text { font: var(--t-hand-s); font-variation-settings: var(--hand-axes); color: var(--c-ink); }
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  .af-first__word { font-size: 36px; }
+  .af-drawing > span, .af-drawing > span svg { width: 112px; height: 140px; }
+}
+
 /* coupons: two or three, parted by a perforation; a posted one is ticked by hand */
 .af-coupons--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .af-coupons .btn { padding: 0 var(--s-2); gap: 6px; }

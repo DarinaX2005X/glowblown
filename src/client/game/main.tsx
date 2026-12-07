@@ -75,7 +75,10 @@ function Workshop() {
       setInit(r);
       // what to blow first is known before three.js arrives: the poster shows its order meanwhile
       const live = loadLive(r.day);
-      const newcomer = !live && !r.me.best && r.me.playedDays === 0 && !apprenticeDone();
+      // someone who came through a Challenge or a commission came to answer it: straight to that
+      // order (the coach still teaches the basics on it); the practice ball is for the daily post
+      const answering = r.post.kind === 'challenge' || r.post.kind === 'commission';
+      const newcomer = !live && !answering && !r.me.best && r.me.playedDays === 0 && !apprenticeDone();
       const apprentice = newcomer ? tryApprentice(r) : null;
       const first: { order: Order; mode: Mode } = apprentice ? { order: apprentice, mode: 'apprentice' } : { order: r.order, mode: 'order' };
       setOrder(first.order);

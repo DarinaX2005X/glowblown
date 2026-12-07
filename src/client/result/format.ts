@@ -24,6 +24,33 @@ export const REMARK: Record<Outcome, string> = {
   unfinished: 'It set on the pipe',
 };
 
+/**
+ * What the first piece is, said in words instead of a fit figure: blown past the order's line,
+ * still short of it, or close. Compares the volume each silhouette holds.
+ */
+export function sizeAgainst(piece: QuantProfile, order: QuantProfile): 'over' | 'under' | 'close' {
+  const vol = (q: QuantProfile) => {
+    const p = quantDraw(q);
+    let v = 0;
+    for (let i = 1; i < p.rings.length; i++) {
+      const a = p.rings[i - 1]!;
+      const b = p.rings[i]!;
+      const r = (a.r + b.r) / 2;
+      v += r * r * Math.abs(b.y - a.y);
+    }
+    return v;
+  };
+  const k = vol(piece) / Math.max(1e-6, vol(order));
+  return k > 1.3 ? 'over' : k < 0.7 ? 'under' : 'close';
+}
+
+/** The apprentice's first piece, said as what came out (no figure on the first try). */
+export const FIRST_WORD: Record<'over' | 'under' | 'close', [string, string]> = {
+  over: ['Blown past the line', 'Lighter breaths next time stop it at the drawing'],
+  under: ['A small one', 'Longer breaths next time fill the drawing'],
+  close: ['Close to the drawing', 'That is the whole job: the shape on the order'],
+};
+
 /** Glass that came off the pipe whole enough to stand somewhere. */
 export const stands = (o: Outcome) => o === 'intact' || o === 'cracked' || o === 'shattered';
 

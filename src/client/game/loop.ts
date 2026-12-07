@@ -47,6 +47,26 @@ export type HudSnap = {
   desktop: boolean;
 };
 
+/**
+ * The ghost highlight and the fill read `fit()`, which walks the whole profile (about a
+ * millisecond on a phone). It only matters every few frames: between recomputations the same
+ * object comes back, and a finished piece always gets the exact answer.
+ */
+const FIT_EVERY = 3;
+function throttleFit(session: Session): void {
+  const live = session as Session & { fit?: () => ReturnType<Session['fit']> };
+  const exact = live.fit;
+  if (!exact) return;
+  let calls = FIT_EVERY;
+  let last: ReturnType<Session['fit']> | null = null;
+  live.fit = () => {
+    if (last && calls++ < FIT_EVERY && !session.done()) return last;
+    calls = 1;
+    last = exact.call(session);
+    return last;
+  };
+}
+
 /** Anything stepped in lockstep with the player's session (a ghost replay). */
 export type Companion = { step(): void; done(): boolean };
 
@@ -97,6 +117,7 @@ export class Workshop {
   private lastSvg = '';
   private lastMouth: HTMLElement | null = null;
   private lastGauge: HTMLElement | null = null;
+  private audioFrame: AudioFrame = { ...QUIET };
   private lastDrawing: HTMLElement | null = null;
   private renderFailed = false;
   private companion: Companion | null = null;
@@ -162,9 +183,9 @@ export class Workshop {
   }
 
   /**
-   * Starts a piece. Apprentice: the clock runs at once (the drop visibly slides, which is what
-   * the first hint teaches). Order: the clock starts with the first touch. A restored attempt
-   * continues where the refresh cut it, waiting for a touch.
+   * Starts a piece. The clock starts with the first touch, for the apprentice ball too (its big
+   * order sheet waits taped up until then). A restored attempt continues where the refresh cut
+   * it, waiting for a touch.
    */
   start(order: Order, mode: Mode, restore?: LiveAttempt): void {
     if (!this.world || !this.input) return;
@@ -172,6 +193,7 @@ export class Workshop {
     this.order = order;
     this.mode = mode;
     this.session = restore ? restoreSession(order, restore) : createSession(order);
+    throttleFit(this.session);
     this.enabled = new Set(techniquesOf(order));
     this.coach = new Coach(seenTechniques(), this.enabled, mode === 'apprentice');
     this.stage = 'play';
@@ -188,7 +210,6 @@ export class Workshop {
     const sal = this.world.sal;
     sal?.react('reset');
     sal?.point(null);
-    if (mode === 'apprentice') this.arm();
     this.snapKey = '';
     // a piece finished before a refresh goes straight to cooling and is sent again
     if (this.session.done()) {
@@ -373,17 +394,17 @@ export class Workshop {
     }
 
     const playing = this.stage === 'play' && this.armed;
-    const f: AudioFrame = {
-      playing: this.stage === 'play',
-      heat: heatAmount(r.maxC),
-      blow: playing && it.blow ? Math.max(0.3, r.pressure) : 0,
-      growth: Math.min(1, r.fill),
-      strain: playing ? r.danger : 0,
-      spin: playing ? r.spin : 0,
-      salFire: sal ? sal.fireLevel : firing ? 1 : 0,
-      pinch: playing && it.jacksMm >= 0 ? 1 : 0,
-      marver: playing && it.marver ? 1 : 0,
-    };
+    // one frame object for the whole session: nothing is allocated here
+    const f = this.audioFrame;
+    f.playing = this.stage === 'play';
+    f.heat = heatAmount(r.maxC);
+    f.blow = playing && it.blow ? Math.max(0.3, r.pressure) : 0;
+    f.growth = Math.min(1, r.fill);
+    f.strain = playing ? r.danger : 0;
+    f.spin = playing ? r.spin : 0;
+    f.salFire = sal ? sal.fireLevel : firing ? 1 : 0;
+    f.pinch = playing && it.jacksMm >= 0 ? 1 : 0;
+    f.marver = playing && it.marver ? 1 : 0;
     workshopAudio.frame(f);
 
     this.paintFast(r, it.blow);
@@ -454,7 +475,8 @@ export class Workshop {
       // new snapshot is a React render of the whole HUD (2 % steps were 10 renders a second)
       fill: Math.round(Math.min(1.2, r.fill) * 10) / 10,
       over: r.over,
-      tempC: Math.round(r.maxC / 10) * 10,
+      // the heat word follows how hot the glass looks (a thin bubble darkens before the gather)
+      tempC: Math.round(r.glowC / 10) * 10,
       blowing,
       danger: r.danger > 0.6,
       finish: this.stage === 'play' ? finish : 'hidden',

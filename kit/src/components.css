@@ -304,6 +304,9 @@
 @keyframes trail { to { stroke-dashoffset: -24; } }
 @keyframes swipe { 0% { transform: translateX(-60px); opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { transform: translateX(60px); opacity: 0; } }
 .hint--press .tip { animation: pressdot 1.4s var(--ease-flow) infinite; transform-origin: center; }
+/* turn and tip: the fingertip walks its curve by itself (SMIL), the ring's far half stays faint */
+.hint--turn .tip, .hint--tilt .tip { animation: none; }
+.hint--turn .far { opacity: 0.55; }
 @keyframes pressdot { 0%, 100% { transform: scale(1); } 40%, 70% { transform: scale(0.8); } }
 
 @media (prefers-reduced-motion: reduce) {

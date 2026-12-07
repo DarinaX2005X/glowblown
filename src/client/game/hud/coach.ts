@@ -26,7 +26,7 @@ export type CoachFrame = {
 const CAPTION_AFTER = 4.5;
 /** The drop left without spin this long brings the spin hint back. */
 const LOW_SPIN_AFTER = 1.4;
-/** Glass this cold asks for fire, degrees C (kit: Stiffening below 850). */
+/** Glass that looks this cold asks for fire, degrees C (kit: Stiffening below 850; readout glowC). */
 const STIFF_C = 850;
 /** Breath held this long counts as having blown. */
 const BLOW_LEARNED = 0.35;
@@ -90,10 +90,11 @@ export class Coach {
     if (o.armed) this.lowSpin = r.spin < 0.15 ? this.lowSpin + dt : 0;
 
     // reactions to the material
-    if (r.danger > 0.55 && !this.straining) {
+    // blowing on past the order's line strains Sal too, even where the wall is far from bursting
+    if ((r.danger > 0.55 || (o.blowing && r.over)) && !this.straining) {
       this.straining = true;
       this.pending.push('strain');
-    } else if (r.danger < 0.3) this.straining = false;
+    } else if (r.danger < 0.3 && !(o.blowing && r.over)) this.straining = false;
     if (r.sag > 0.35 && r.spin < 0.2 && !this.sagging) {
       this.sagging = true;
       this.pending.push('sag');
@@ -103,7 +104,7 @@ export class Coach {
       this.pending.push('perfect');
     }
 
-    const stiff = o.armed && r.maxC < STIFF_C;
+    const stiff = o.armed && r.glowC < STIFF_C;
     if (stiff && !this.stiffSaid) {
       this.stiffSaid = true;
       this.pending.push('stiffening');

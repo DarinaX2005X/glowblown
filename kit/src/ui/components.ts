@@ -159,8 +159,46 @@ export function piece(profile: Profile, o: { id: string; width: number; height: 
   return glassSvg({ profile, id: o.id, width: o.width, height: o.height, temp: o.temp, glass: o.glass, shelf: o.shelf, pipe: o.pipe ? 1 : 0, pipeRoom: o.pipe ? 60 : 0, cracked: o.cracked, label: o.label, pad: o.pad });
 }
 
-export function hintSwipe(w = 160) {
-  return `<div class="hint" aria-hidden="true"><svg width="${w}" height="40" viewBox="${-w / 2} -20 ${w} 40"><path class="trail" d="M${-w / 2 + 10} 6 Q0 -10 ${w / 2 - 10} 6" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/><g class="tip"><circle r="13" fill="none" stroke="currentColor" stroke-width="1.75"/><circle r="4" fill="currentColor"/></g></svg></div>`;
+const TIP = `<circle r="13" fill="none" stroke="currentColor" stroke-width="1.75"/><circle r="4" fill="currentColor"/>`;
+const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** The fingertip that walks the path by itself (SMIL: it follows a curve; still under reduced motion). */
+function walker(path: string, at: string) {
+  if (still()) return `<g class="tip" transform="translate(${at})">${TIP}</g>`;
+  return `<g class="tip tip--walk">${TIP}<animateMotion dur="1.7s" repeatCount="indefinite" path="${path}" keyPoints="0;0;1;1" keyTimes="0;0.12;0.78;1" calcMode="linear"/><animate attributeName="opacity" dur="1.7s" repeatCount="indefinite" values="0;1;1;0;0" keyTimes="0;0.12;0.7;0.86;1"/></g>`;
+}
+
+/**
+ * Turn the pipe: a ring drawn round the drop, the way a globe is spun. The near half is the path
+ * the fingertip walks, ending in an arrow; the far half goes on behind the glass, dashed and faint.
+ * 'y': the ring stands across the pipe and the finger swipes down over the glass (rolling the pipe
+ * under the thumb); 'x': the ring lies under the drop and the finger swipes sideways (days when an
+ * up-down swipe tips the pipe). r is the drop's radius in px.
+ */
+export function hintTurn(r = 44, axis: 'x' | 'y' = 'y') {
+  const R = Math.round(Math.max(40, r * 1.12));
+  const k = Math.round(R * 0.42);
+  const near = axis === 'y' ? `M0 ${-R} A${k} ${R} 0 0 1 0 ${R}` : `M${-R} 0 A${R} ${k} 0 0 0 ${R} 0`;
+  const far = axis === 'y' ? `M0 ${R} A${k} ${R} 0 0 1 0 ${-R}` : `M${R} 0 A${R} ${k} 0 0 0 ${-R} 0`;
+  // the arrow at the end of the near half points the way the glass goes on turning
+  const head = axis === 'y' ? `M9 ${R - 6} L-1 ${R} L9 ${R + 6}` : `M${R - 6} -9 L${R} 1 L${R + 6} -9`;
+  const s = R * 2 + 32;
+  return `<div class="hint hint--turn hint--turn-${axis}" aria-hidden="true"><svg width="${s}" height="${s}" viewBox="${-s / 2} ${-s / 2} ${s} ${s}">
+    <path class="far" d="${far}" stroke="currentColor" stroke-width="1.25" stroke-dasharray="2 5" stroke-linecap="round" fill="none"/>
+    <path class="near" d="${near}" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>
+    <path class="head" d="${head}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    ${walker(near, axis === 'y' ? `0 ${-R}` : `${-R} 0`)}
+  </svg></div>`;
+}
+
+/** Tip the pipe: a straight stroke down over the glass, arrow at the bottom. */
+export function hintTilt(len = 96) {
+  const h = Math.round(len / 2);
+  const path = `M0 ${-h} L0 ${h}`;
+  return `<div class="hint hint--tilt" aria-hidden="true"><svg width="60" height="${len + 32}" viewBox="-30 ${-h - 16} 60 ${len + 32}">
+    <path class="near" d="${path}" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/>
+    <path class="head" d="M-7 ${h - 9} L0 ${h} L7 ${h - 9}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    ${walker(path, `0 ${-h}`)}
+  </svg></div>`;
 }
 export function hintPress() {
   return `<div class="hint hint--press" aria-hidden="true"><svg width="60" height="60" viewBox="-30 -30 60 60"><circle r="26" fill="none" stroke="currentColor" stroke-width="1.25" stroke-dasharray="4 5"/><g class="tip"><circle r="13" fill="none" stroke="currentColor" stroke-width="1.75"/><circle r="4" fill="currentColor"/></g></svg></div>`;

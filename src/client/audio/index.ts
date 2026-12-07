@@ -16,7 +16,7 @@ import { Gate, MuteStore, type MuteStorage } from './gate';
 import { Layers } from './layers';
 import { MIN_GAP, RateGate, VoiceLimiter, clamp01, makeRng, type Rng } from './mapping';
 import { playSal } from './sal';
-import { Synth } from './synth';
+import { NoiseTable, Synth } from './synth';
 import type { AudioEvent, AudioFrame, SalMood, WorkshopAudio } from './types';
 import { playEvent } from './voices';
 
@@ -40,7 +40,9 @@ export type WorkshopAudioOptions = {
   doc?: Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'> | null;
 };
 
-const FRAME_INTERVAL = 0.03;
+const FRAME_INTERVAL = 0.04;
+/** Samples of noise made per slice while the page is idle (about a millisecond on a phone). */
+const NOISE_SLICE = 6000;
 /** Sal murmurs by himself now and then while the player plays. */
 const IDLE_MURMUR_GAP: readonly [number, number] = [9, 16];
 
@@ -83,9 +85,16 @@ export function createWorkshopAudio(options: WorkshopAudioOptions = {}): TimedAu
   let lastPlaying = false;
   let nextMurmur = 0;
   let disposed = false;
+  let table: NoiseTable | null = null;
+  let tableTimer: ReturnType<typeof setTimeout> | null = null;
+  let building = false;
+  let pending: AudioContext | null = null;
+  let opened = false;
+  let wanted = false;
+  let onBuilt: (() => void) | null = null;
 
   const now = (): number => (ctx ? ctx.currentTime + 0.005 : 0);
-  const live = (): boolean => ctx !== null && synth !== null && !disposed && (gate ? gate.audible && ctx.state === 'running' : true);
+  const live = (): boolean => ctx !== null && synth !== null && !disposed && (options.context ? true : gate !== null && gate.audible && ctx.state === 'running');
 
   function softClipCurve(): Float32Array<ArrayBuffer> {
     const n = 1024;
@@ -132,31 +141,53 @@ export function createWorkshopAudio(options: WorkshopAudioOptions = {}): TimedAu
     clip.oversample = '2x';
     master.connect(low).connect(shelf).connect(top).connect(limiter).connect(clip).connect(c.destination);
 
-    synth = new Synth(c, fx, rng, voices);
+    synth = new Synth(c, fx, rng, voices, table ?? undefined);
+    table = null;
     layers = new Layers(synth, ambient, synth.noise);
     nextMurmur = c.currentTime + 6;
   }
 
-  function unlock(): void {
-    if (disposed) return;
-    if (ctx) {
-      gate?.apply();
-      return;
-    }
-    if (options.context) {
-      build(options.context);
-      return;
-    }
+  /** Makes the noise in small slices, one per timer tick, so no frame and no touch pays for it. */
+  function fillTable(then?: () => void): void {
+    if (!table) table = new NoiseTable(rng);
+    if (then) onBuilt = then;
+    if (tableTimer !== null) return;
+    const tick = () => {
+      tableTimer = null;
+      if (disposed || !table) return;
+      if (!table.step(NOISE_SLICE)) {
+        tableTimer = setTimeout(tick, 4);
+        return;
+      }
+      const fn = onBuilt;
+      onBuilt = null;
+      fn?.();
+    };
+    tableTimer = setTimeout(tick, 0);
+  }
+
+  function makeContext(): AudioContext | null {
+    if (pending) return pending;
     const Ctor = contextCtor();
-    if (!Ctor) return;
-    let c: AudioContext;
+    if (!Ctor) return null;
     try {
-      c = new Ctor({ latencyHint: 'interactive' });
+      pending = new Ctor({ latencyHint: 'interactive' });
     } catch {
-      return;
+      pending = null;
     }
-    build(c);
-    if (!master) return;
+    return pending;
+  }
+
+  /** Builds the graph on the waiting context once the noise is ready. */
+  function buildPending(): void {
+    if (disposed || ctx || !pending) return;
+    build(pending);
+  }
+
+  /** What only a gesture can do: start the context with a silent sound, open the gate. */
+  function open(c: AudioContext): void {
+    if (opened || !master) return;
+    opened = true;
     // iOS only opens audio after a sound has actually been started inside the gesture
     const silent = c.createBufferSource();
     silent.buffer = c.createBuffer(1, 1, c.sampleRate);
@@ -166,6 +197,46 @@ export function createWorkshopAudio(options: WorkshopAudioOptions = {}): TimedAu
     mute.subscribe(() => gate?.apply());
     doc?.addEventListener('visibilitychange', onVisibility);
     gate.apply();
+  }
+
+  function unlock(): void {
+    if (disposed) return;
+    if (options.context) {
+      if (!ctx) build(options.context);
+      return;
+    }
+    wanted = true;
+    const c = makeContext();
+    if (!c) return;
+    // resume() belongs to the gesture and is cheap; everything heavy is done by timers
+    if (c.state !== 'running') void c.resume().catch(() => undefined);
+    if (ctx) {
+      if (opened) gate?.apply();
+      else open(c);
+      return;
+    }
+    if (!building) {
+      building = true;
+      fillTable(() => {
+        buildPending();
+        if (wanted && pending) open(pending);
+      });
+    }
+  }
+
+  /**
+   * Called when the page is idle after start-up: the context, the noise and the graph are ready
+   * before the first touch, so the touch itself only has to resume the context.
+   */
+  function prepare(): void {
+    if (options.context || ctx || building || disposed) return;
+    if (!makeContext()) return;
+    building = true;
+    fillTable(() => {
+      buildPending();
+      // a touch that came while this ran
+      if (wanted && pending) open(pending);
+    });
   }
 
   function onVisibility(): void {
@@ -181,6 +252,7 @@ export function createWorkshopAudio(options: WorkshopAudioOptions = {}): TimedAu
       if (ctx && ctx.state === 'running') off();
     };
     events.forEach((e) => target.addEventListener(e, handler, { capture: true, passive: true }));
+    setTimeout(prepare, 1500);
     return off;
   }
 
@@ -246,8 +318,10 @@ export function createWorkshopAudio(options: WorkshopAudioOptions = {}): TimedAu
     subscribeMuted: mute.subscribe,
     dispose() {
       disposed = true;
+      if (tableTimer !== null) clearTimeout(tableTimer);
       doc?.removeEventListener('visibilitychange', onVisibility);
-      if (ctx && 'close' in ctx && !options.context) void (ctx as AudioContext).close().catch(() => undefined);
+      if (!options.context) void pending?.close().catch(() => undefined);
+      pending = null;
       ctx = null;
     },
   };

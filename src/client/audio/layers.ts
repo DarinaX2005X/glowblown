@@ -3,7 +3,7 @@
 // All of them run from the start at zero level and follow `layerTargets()` smoothly.
 
 import { clamp01, layerTargets, type Rng } from './mapping';
-import type { NoiseBuffers, Synth } from './synth';
+import { NOISE_SECONDS, type NoiseBuffers, type Synth } from './synth';
 import type { AudioFrame } from './types';
 
 type Loop = { src: AudioBufferSourceNode };
@@ -38,6 +38,22 @@ function osc(ctx: BaseAudioContext, type: OscillatorType, freq: number): Oscilla
   return o;
 }
 
+/** Dry ticks at random moments, made once: the fire's crackle then costs a gain value, not nodes. */
+function crackleBuffer(ctx: BaseAudioContext, rng: Rng): AudioBuffer {
+  const rate = 44100;
+  const buf = ctx.createBuffer(1, rate * NOISE_SECONDS, rate);
+  const d = buf.getChannelData(0);
+  const ticks = Math.floor(38 * NOISE_SECONDS);
+  for (let n = 0; n < ticks; n++) {
+    const at = Math.floor(rng() * (d.length - 2400));
+    const len = Math.floor(rate * (0.006 + 0.02 * rng()));
+    const amp = (0.012 + 0.03 * rng()) * 1.6;
+    for (let i = 0; i < len; i++) d[at + i] = (d[at + i] ?? 0) + (rng() * 2 - 1) * amp * Math.exp((-5 * i) / len);
+  }
+  // seamless loop: nothing sounds across the seam because ticks stop short of the end
+  return buf;
+}
+
 export class Layers {
   private furnaceF: BiquadFilterNode;
   private furnaceG: GainNode;
@@ -56,6 +72,8 @@ export class Layers {
   private fireG: GainNode;
   private hissG: GainNode;
   private sizzleG: GainNode;
+  private crackG: GainNode;
+  private sent = new Map<AudioParam, number>();
   private lastAt = -1;
   private crackleDebt = 0;
   private fireWas = 0;
@@ -135,6 +153,14 @@ export class Layers {
     this.hissG = gain(ctx);
     loopOf(ctx, noise.white, rng).src.connect(filter(ctx, 'bandpass', 2800, 0.5)).connect(this.hissG).connect(bed);
 
+    // the fire's crackle: a ready-made loop of ticks
+    this.crackG = gain(ctx);
+    const crack = ctx.createBufferSource();
+    crack.buffer = crackleBuffer(ctx, rng);
+    crack.loop = true;
+    crack.start(0, rng() * NOISE_SECONDS);
+    crack.connect(filter(ctx, 'bandpass', 3000, 0.9)).connect(this.crackG).connect(bed);
+
     // jaws on hot glass
     this.sizzleG = gain(ctx);
     loopOf(ctx, noise.white, rng).src.connect(filter(ctx, 'bandpass', 3200, 0.7)).connect(filter(ctx, 'lowpass', 6500, 0.5)).connect(this.sizzleG).connect(bed);
@@ -144,7 +170,12 @@ export class Layers {
     const t = layerTargets(f);
     const dt = this.lastAt < 0 ? 0 : Math.min(0.25, Math.max(0, at - this.lastAt));
     this.lastAt = at;
-    const set = (p: AudioParam, v: number, tc: number) => p.setTargetAtTime(v, at, tc);
+    const set = (p: AudioParam, v: number, tc: number) => {
+      // a value that did not move needs no new automation event
+      if (this.sent.get(p) === v) return;
+      this.sent.set(p, v);
+      p.setTargetAtTime(v, at, tc);
+    };
 
     set(this.furnaceG.gain, t.furnaceGain, 0.12);
     set(this.furnaceF.frequency, t.furnaceCutoff, 0.15);
@@ -165,10 +196,11 @@ export class Layers {
     set(this.hissG.gain, t.fireHiss, 0.1);
     set(this.sizzleG.gain, t.sizzleGain, 0.04);
 
-    // crackles: tiny dry ticks in the fire and in the furnace, at random moments
-    this.crackleDebt += t.crackleRate * dt;
+    // crackles: the fire's are a loop; the furnace's few ticks are made one by one
+    set(this.crackG.gain, t.crackleBed * (0.5 + 0.8 * clamp01(f.salFire)), 0.05);
+    this.crackleDebt += (t.crackleRate - 38 * t.crackleBed) * dt;
     let guard = 0;
-    while (this.crackleDebt >= 1 && guard++ < 6) {
+    while (this.crackleDebt >= 1 && guard++ < 3) {
       this.crackleDebt -= 1;
       const s = this.s;
       s.noiseHit({
