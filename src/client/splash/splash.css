@@ -1,0 +1,65 @@
+/* The feed post: a baked frame of the 3D hot shop, living layers over it, the papers taped in it.
+   Values come from the kit's tokens; nothing here invents a colour, a size or a radius of its own
+   except the light of the furnace and of the hot glass, which are the scene's, not the interface's. */
+
+.splash { width: 100%; height: 100%; }
+.sp-post { width: 100%; height: 100%; border-radius: 0; box-shadow: none; cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; }
+
+/* the shop */
+.sp-frame { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; opacity: 0; transition: opacity var(--m-local) linear; pointer-events: none; }
+.sp-frame.is-ready { opacity: 1; }
+.sp-furnace, .sp-glow { position: absolute; z-index: 1; translate: -50% -50%; border-radius: 50%; pointer-events: none; mix-blend-mode: screen; }
+/* the furnace mouth breathes: an irregular flicker, never a pulse */
+.sp-furnace { background: radial-gradient(closest-side, rgb(255 160 70 / 0.42), rgb(255 110 40 / 0.16) 50%, transparent); animation: sp-flicker 3.1s linear infinite; }
+@keyframes sp-flicker {
+  0%, 100% { opacity: 0.7; } 13% { opacity: 0.92; } 21% { opacity: 0.62; } 37% { opacity: 0.85; } 46% { opacity: 0.74; }
+  58% { opacity: 1; } 66% { opacity: 0.68; } 79% { opacity: 0.88; } 90% { opacity: 0.64; }
+}
+/* the hot drop lights the pipe, the air round it and the floor below */
+.sp-glow { opacity: 0; background: radial-gradient(closest-side, rgb(255 170 90 / 0.34), rgb(255 120 50 / 0.13) 42%, transparent 78%); }
+.sp-glow::after { content: ""; position: absolute; left: 10%; right: 10%; top: 62%; height: 46%; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 150 70 / 0.38), rgb(255 110 40 / 0.12) 55%, transparent); }
+
+/* Sal idling, frames rendered from the 3D model, played forth and back; the crop fades into the frame */
+.sp-sal {
+  position: absolute; z-index: 1; pointer-events: none; background-repeat: no-repeat; background-position: 0 0;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 52%, #000 64%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 52%, #000 64%, transparent 100%);
+  animation: sp-sal 3.1s steps(12, jump-none) infinite alternate;
+}
+@keyframes sp-sal { to { background-position: var(--sal-end) 0; } }
+
+.sp-ghost { position: absolute; z-index: 2; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.sp-glass { position: absolute; z-index: 2; pointer-events: none; }
+
+/* the papers */
+.sp-sheet, .sp-note { position: absolute; z-index: 3; display: flex; flex-direction: column; justify-content: flex-end; }
+/* type on the paper follows the paper's width, not the post's */
+.sp-sheet { container-type: inline-size; }
+.sp-order { --pad: var(--s-3); gap: var(--s-2); padding-top: var(--s-3); }
+.sp-order .order__name { overflow-wrap: normal; }
+.sp-order .order__body { grid-template-columns: minmax(0, 1fr) auto; }
+.sp-mark { display: inline-flex; }
+.sp-count { position: absolute; z-index: 3; top: -12px; right: calc(var(--s-4) * -1); max-width: 96%; }
+.sp-row { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: end; }
+.sp-row > .field { flex: 1 1 150px; }
+.sp-row .signs { flex-wrap: nowrap; gap: var(--s-2) var(--s-3); padding-left: var(--s-2); }
+.sp-form { font: var(--t-hand); font-variation-settings: var(--hand-axes); color: var(--c-ink); }
+.sp-line { font: var(--t-label); color: var(--c-ink-quiet); }
+.sp-order .mark__value { font-size: clamp(40px, round(down, 18cqi, 2px), 60px); }
+.sp-order .cpost__ask { font-size: clamp(22px, round(down, 10cqi, 2px), 30px); }
+.sp-order .cpost__pair figure { grid-template-columns: auto minmax(0, 1fr); }
+
+.sp-note__paper { display: grid; gap: var(--s-2); padding: var(--s-4) var(--s-4) var(--s-3); }
+.sp-note__text { font: var(--t-hand-s); font-variation-settings: var(--hand-axes); color: var(--c-ink); }
+.sp-note__by { font: var(--t-note); font-stretch: var(--wdth-note); color: var(--c-ink-quiet); }
+.sp-note__by b { color: var(--c-ink); font-weight: 700; }
+
+.sp-post--empty { display: grid; place-items: center; padding: var(--s-4); background: var(--c-field); }
+.sp-empty { max-width: 340px; display: grid; gap: var(--s-3); }
+
+/* a short post keeps the name and the stub, a narrow one drops the field label */
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-furnace, .sp-sal { animation: none; }
+  .sp-frame { transition: none; }
+}

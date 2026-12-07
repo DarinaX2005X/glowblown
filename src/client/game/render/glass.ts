@@ -103,6 +103,7 @@ const glassFrag = /* glsl */ `
 uniform samplerCube uEnv;
 uniform sampler2D uScene;
 uniform vec2 uRes;
+uniform vec2 uView;
 uniform float uTime;
 uniform vec3 uTint;
 uniform float uOpal;
@@ -170,10 +171,11 @@ void main() {
   float darkGlass = 1.0 - 0.55 * smoothstep(0.2, 0.7, 1.0 - dot(uTint, vec3(0.333)));
   vec3 emitC = glowChroma(Te) * glowIntensity(Te) * uGlowGain * emitAmt * darkGlass * (1.0 - 0.45 * cane) * (1.0 - 0.35 * uOpal);
   // what is behind, bent by the glass (the copy of the scene already holds the inner wall)
+  // (the frame may fill only the lower-left uView part of its target: dynamic resolution)
   vec2 suv = gl_FragCoord.xy / uRes;
   vec3 vn = normalize(vViewN);
-  vec2 off = vn.xy * (0.02 + 0.045 * clamp(vThick, 0.0, 1.2)) * uRefract;
-  vec3 behind = texture2D(uScene, clamp(suv - off, 0.001, 0.999)).rgb;
+  vec2 off = vn.xy * (0.02 + 0.045 * clamp(vThick, 0.0, 1.2)) * uRefract * uView;
+  vec3 behind = texture2D(uScene, clamp(suv - off, vec2(0.001), uView - 0.001)).rgb;
   vec3 tint = mix(uTint, uRuby, clamp(vDose, 0.0, 1.0));
   tint = mix(tint, uCaneColor, cane * 0.85);
   vec3 absorb = exp(-path * (vec3(1.0) - tint) * uAbsorb - path * 0.01);
@@ -345,6 +347,7 @@ export class GlassMesh {
         uEnv: { value: env },
         uScene: { value: sceneTex },
         uRes: { value: new THREE.Vector2(1, 1) },
+        uView: { value: new THREE.Vector2(1, 1) },
         uTime: { value: 0 },
         uTint: { value: new THREE.Color(0.8, 0.93, 0.88) },
         uOpal: { value: 0 },

@@ -1,0 +1,21 @@
+/* The shelf and the log open over the workshop as rooms of their own: the whole frame, scrolled
+   inside (the workshop itself never scrolls). The kit's .screen--shelf and .screen--board give
+   the walls and the light; this file only makes them a layer of the expanded view. */
+
+.af-room.screen {
+  position: absolute; z-index: 7; inset: 0;
+  height: 100%; min-height: 0;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  touch-action: pan-y; user-select: text;
+  container-type: inline-size;
+  animation: af-room-in var(--m-layout) var(--ease-out) both;
+}
+@keyframes af-room-in { from { opacity: 0; } }
+.af-room:focus { outline: none; }
+.af-room .topbar { z-index: 2; padding-top: max(var(--s-4), env(safe-area-inset-top)); }
+.af-room .topbar__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-room .icon-btn { flex: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .af-room.screen { animation: none; }
+}

@@ -1,0 +1,156 @@
+/* The end screen around the returned order (the kit's .wk-result and .wk-rsheet in workshop.css):
+   tape labels on the wall that open the shelf and the log, the sound tool, the customer's word,
+   the coupons, and the slip that shows what will be posted. Values come from the kit's tokens. */
+
+/* ---------- the wall: tape labels that open the shelf and the log ---------- */
+.af-wall {
+  position: absolute; z-index: 3; top: 0; left: 0;
+  display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-1) var(--s-2);
+  padding: var(--s-3) var(--s-3) 0; padding-top: max(var(--s-3), env(safe-area-inset-top));
+  animation: af-tape-in var(--m-flow) var(--ease-clink) 400ms both;
+}
+@keyframes af-tape-in { from { opacity: 0; transform: translateY(calc(var(--s-2) * -1)); } }
+/* the button is the hit area; the tape inside it is the label */
+.af-label {
+  display: grid; place-items: center; min-width: var(--hit); min-height: var(--hit);
+  padding: 0 var(--s-1); border: 0; background: none; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.af-label .tag {
+  filter: drop-shadow(0 1px 0 rgb(5 3 2 / 0.45)) drop-shadow(0 6px 8px rgb(5 3 2 / 0.55));
+  transition: transform var(--m-hover) var(--ease-clink);
+}
+.af-label:hover .tag { transform: translateY(-2px) rotate(calc(var(--r) * 0.4)); }
+.af-label:active .tag { transform: translateY(1px) rotate(var(--r)) scale(0.97); transition-duration: var(--m-press); }
+
+.af-mute { position: absolute; z-index: 3; top: max(var(--s-3), env(safe-area-inset-top)); right: var(--s-2); }
+/* a phone's labels stay small beside the piece */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .af-label .tag { font-size: 16px; padding: 2px 10px 4px; }
+}
+
+/* ---------- the returned order ---------- */
+.af-result.is-under { pointer-events: none; }
+.af-result .order__shop { color: var(--c-ink); font-weight: 700; }
+
+/* the customer's word: written on the order on a phone, a slip of its own beside the piece on a wide screen */
+.af-said { gap: var(--s-1); }
+.af-said__text { font: var(--t-hand-s); font-variation-settings: var(--hand-axes); color: var(--c-ink); }
+.af-note { --pad: var(--s-4); padding: var(--s-4) var(--s-4) var(--s-3); display: grid; gap: var(--s-2); }
+.af-note__text { font: var(--t-hand-s); font-variation-settings: var(--hand-axes); color: var(--c-ink); }
+.af-note__who { font: var(--t-note); font-stretch: var(--wdth-note); color: var(--c-ink-quiet); }
+.af-result .af-note--wall { display: none; }
+
+/* on a phone the piece keeps the upper part of the frame: the order's own whims stay as boxes,
+   the two the remark and the figure already say go */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .af-result .af-check--plain, .af-result .af-checks--plain { display: none; }
+}
+
+/* the challenge this piece answers */
+.af-rival { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.af-rival__fit { font: var(--t-label); font-weight: 700; color: var(--c-ink); }
+.af-rival__word { font: var(--t-hand-s); font-variation-settings: var(--hand-axes); color: var(--c-ink); }
+
+.af-login { display: grid; gap: var(--s-1); justify-items: start; color: var(--c-ink); }
+
+/* coupons: two or three, parted by a perforation; a posted one is ticked by hand */
+.af-coupons--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.af-coupons .btn { padding: 0 var(--s-2); gap: 6px; }
+.af-coupons .btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.af-coupons .btn.is-done i { color: var(--c-ink); }
+.af-coupons .btn.is-done i svg { width: 22px; height: 22px; }
+@media (max-width: 440px) {
+  .af-coupons--3 .btn:not(.is-done) i { display: none; }
+}
+
+/* a short phone keeps the piece in view: the boxes go, the marks stay */
+@media (max-height: 760px) and (max-width: 899px) {
+  .af-result .wk-rsheet__checks { display: none; }
+  .af-result .wk-rsheet { gap: var(--s-2); }
+}
+@media (max-height: 640px) and (max-width: 899px) {
+  .af-said { display: none; }
+}
+
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  .af-wall { padding: var(--s-5) var(--s-6) 0; gap: var(--s-2) var(--s-3); }
+  .af-mute { top: var(--s-5); right: var(--s-5); }
+  .af-said { display: none; }
+  /* the customer's slip is tucked under the order's left edge, low, beside the piece on the sill */
+  .af-result .af-note--wall {
+    display: grid; position: absolute; z-index: 1; right: calc(100% - var(--s-5)); bottom: 9%;
+    width: min(300px, 23vw); padding-right: calc(var(--s-5) + var(--s-4));
+    animation: af-note-in var(--m-flow) var(--ease-clink) 260ms both;
+  }
+  .af-result .wk-rsheet { position: relative; z-index: 2; }
+}
+@keyframes af-note-in { from { opacity: 0; transform: translateY(var(--s-5)) rotate(-4deg); } }
+
+/* ---------- the race: the rival's run, pinned at the top right while the player works ---------- */
+.af-race {
+  --pad: 10px;
+  position: absolute; z-index: 2; right: var(--s-3); top: calc(max(var(--s-4), env(safe-area-inset-top)) + var(--s-7));
+  width: min(168px, calc(100% - 178px - var(--s-4) - var(--s-3) - var(--s-3))); display: grid; gap: 6px; padding: var(--s-3) var(--pad) var(--s-2);
+  pointer-events: none;
+  animation: wk-rise var(--m-flow) var(--ease-clink) both;
+}
+.af-race__name { justify-self: start; max-width: 100%; }
+.af-race__body { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: var(--s-2); align-items: center; }
+.af-race__drawing, .af-race__drawing svg { display: block; width: 46px; height: 62px; }
+.af-race__state { font: var(--t-note); font-stretch: var(--wdth-note); color: var(--c-ink-quiet); }
+.af-race__state.is-ended { font-weight: 700; color: var(--c-ink); }
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  .af-race { --pad: 14px; top: calc(var(--s-5) + var(--s-7)); right: var(--s-5); width: 200px; }
+  .af-race__body { grid-template-columns: 62px minmax(0, 1fr); gap: var(--s-3); }
+  .af-race__drawing, .af-race__drawing svg { width: 62px; height: 84px; }
+  .af-race__state { font: var(--t-label); }
+}
+
+/* ---------- the slip: what goes out from the player's account ---------- */
+.af-slipwrap:focus { outline: none; }
+.af-slipwrap {
+  position: absolute; z-index: 6; inset: 0;
+  display: grid; align-items: end; justify-items: center;
+  padding: var(--s-3); padding-bottom: max(var(--s-3), env(safe-area-inset-bottom));
+}
+/* the shop dims behind the slip */
+.af-scrim {
+  position: absolute; inset: 0; border: 0; padding: 0; cursor: default;
+  background: radial-gradient(120% 90% at 50% 100%, rgb(8 5 4 / 0.82), rgb(8 5 4 / 0.55));
+  animation: af-dim var(--m-local) var(--ease-out) both;
+}
+@keyframes af-dim { from { opacity: 0; } }
+.af-slip {
+  position: relative; width: min(440px, 100%);
+  gap: var(--s-3); padding-top: var(--s-4);
+  animation: wk-rise var(--m-flow) var(--ease-clink) both;
+}
+.af-slip .order__head { padding-bottom: 4px; }
+.af-slip .order__shop i, .af-slip .order__shop i svg { display: block; width: 14px; height: 14px; color: var(--c-ink); }
+.af-slip__body { display: grid; grid-template-columns: 136px minmax(0, 1fr); gap: var(--s-3); align-items: start; }
+.af-slip__card { margin: 0; }
+.af-slip__card img, .af-slip__drawing {
+  display: block; width: 100%; aspect-ratio: 3 / 2; border-radius: 2px;
+  box-shadow: 0 1px 0 rgb(0 0 0 / 0.35), 0 8px 14px -8px rgb(5 3 2 / 0.8);
+}
+.af-slip__drawing { background: linear-gradient(170deg, var(--c-surface-inset), var(--c-field-deep)); }
+.af-slip__words { display: grid; gap: var(--s-2); min-width: 0; }
+.af-slip__ask { font: var(--t-hand); font-variation-settings: var(--hand-axes); color: var(--c-ink); overflow-wrap: anywhere; }
+.af-slip__line { font: var(--t-label); color: var(--c-ink-quiet); }
+.af-slip__pre { font: var(--t-label); color: var(--c-ink); white-space: pre-wrap; overflow-wrap: anywhere; min-height: 3.9em; }
+.af-slip__error { font: var(--t-label); font-weight: 700; color: var(--c-ink); }
+.af-slip__foot { display: grid; }
+.af-slip__done { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) 0 var(--s-2); font: var(--t-hand); font-variation-settings: var(--hand-axes); color: var(--c-ink); }
+.af-slip__done i, .af-slip__done svg { display: block; width: 26px; height: 26px; }
+
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  /* on a wide screen the slip lies over the returned order, in the same quiet part of the frame */
+  .af-slipwrap { align-items: center; justify-items: end; padding: var(--s-6) 6%; }
+  .af-slip { width: min(460px, 36vw); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .af-wall, .af-note--wall, .af-slip, .af-scrim { animation: none; }
+  .af-label .tag { transition: none; }
+}

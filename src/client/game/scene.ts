@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLASS_INFO, type LiveFit, type Order, type Outcome, type SimView } from '../../shared/sim';
-import { TIER_SETTINGS, type Tier } from './quality';
+import { SCALE_STEPS, TIER_SETTINGS, pixelRatioFor, type Tier } from './quality';
 import { Caustic } from './render/caustic';
 import { Spring3, easeFlow, orientation, shotFor, solveFraming, type Shot } from './render/camera';
 import { Fx } from './render/fx';
@@ -47,6 +47,12 @@ export type Scene = {
   whenSettled(): Promise<Outcome>;
   readonly sal: Sal | null;
   setTier(tier: Tier): void;
+  /** Resolution step within the tier's pixel budget (quality.ts SCALE_STEPS; 0 = full). */
+  setScale(step: number): void;
+  /** GPU time of a recent frame, ms; -1 where the browser has no GPU timer. */
+  readonly gpuMs: number;
+  /** Every shader of the room, the glass, Sal and the effects is compiled (or 6 s passed). */
+  readonly ready: Promise<void>;
   resize(): void;
   dispose(): void;
   readonly gl: WebGLRenderingContext | WebGL2RenderingContext;
@@ -101,8 +107,29 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, stencil: false, depth: true, powerPreference: 'high-performance' });
   renderer.autoClear = false;
+  // reading a program's log after it links waits for the GPU process to finish everything queued
+  // before it (150 ms on Intel graphics on the first breath of fire); shader errors are a
+  // development matter
+  const env = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
+  renderer.debug.checkShaderErrors = !!env?.DEV;
   let settings = { ...TIER_SETTINGS[tier] };
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.dpr));
+  let scaleStep = 0;
+  // the canvas size, kept by a ResizeObserver: reading clientWidth every frame would force a
+  // style and layout pass whenever the HUD has changed anything since the last frame
+  let cssW = canvas.clientWidth || 1;
+  let cssH = canvas.clientHeight || 1;
+  const sizeObserver =
+    typeof ResizeObserver === 'function'
+      ? new ResizeObserver((entries) => {
+          const r = entries[entries.length - 1]?.contentRect;
+          if (r) {
+            cssW = Math.max(1, Math.round(r.width));
+            cssH = Math.max(1, Math.round(r.height));
+          }
+        })
+      : null;
+  sizeObserver?.observe(canvas);
+  renderer.setPixelRatio(pixelRatioFor(tier, scaleStep, cssW, cssH, window.devicePixelRatio || 1));
 
   const scene = new THREE.Scene();
   // matrices are updated once per frame by hand (render() below), not on every pass
@@ -239,6 +266,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   let displayMeanT = 25;
   let lastW = 0;
   let lastH = 0;
+  let lastPR = 0;
+  let bakedKey = '';
   let disposed = false;
   const tint = new THREE.Color();
   const look: GlassLook = {
@@ -363,7 +392,14 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const toCam = pos.clone().sub(seat).setY(0).normalize();
     const look = toGlass.clone().multiplyScalar(0.7).add(toCam.multiplyScalar(0.3)).normalize();
     salMount.rotation.set(0, Math.atan2(look.z, -look.x), 0);
-    bakeEnv();
+    // the reflection cube is six renders of the room: redo it only when the room moved (a new
+    // attempt at the same order and screen keeps it)
+    const r1 = (v: THREE.Vector3) => `${v.x.toFixed(1)},${v.y.toFixed(1)},${v.z.toFixed(1)}`;
+    const envKey = `${r1(mouth)}|${r1(seat)}|${r1(win)}|${tableY.toFixed(1)}|${salK.toFixed(3)}|${rk.toFixed(3)}|${shot.yaw.toFixed(3)}`;
+    if (envKey !== bakedKey) {
+      bakedKey = envKey;
+      bakeEnv();
+    }
     if (!camSnapped) {
       camSpring.snap(camGoal);
       camSnapped = true;
@@ -383,13 +419,19 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     scene.environment = envRT.texture;
   }
 
-  function resize(): void {
-    const w = canvas.clientWidth || 1;
-    const h = canvas.clientHeight || 1;
-    if (w === lastW && h === lastH) return;
+  /** Per frame: follows the observed canvas size and the governor's resolution, cheaply. */
+  function fit(): void {
+    const w = cssW;
+    const h = cssH;
+    // the canvas and the targets follow the tier's budget; the governor's finer steps only change
+    // how much of the targets a frame fills (pipeline.setScale), which costs nothing
+    const pr = pixelRatioFor(tier, 0, w, h, window.devicePixelRatio || 1);
+    if (w === lastW && h === lastH && pr === lastPR) return;
     const aspectChanged = Math.abs(w / h - lastW / Math.max(1, lastH)) > 0.01;
     lastW = w;
     lastH = h;
+    lastPR = pr;
+    renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
     const dpr = renderer.getPixelRatio();
     const pw = Math.max(1, Math.floor(w * dpr));
@@ -397,6 +439,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     pipeline.setSize(pw, ph);
     glass.outerMat.uniforms['uScene']!.value = pipeline.rtRefr.texture;
     (glass.outerMat.uniforms['uRes']!.value as THREE.Vector2).set(pw, ph);
+    pipeline.view(glass.outerMat.uniforms['uView']!.value as THREE.Vector2);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     pipeline.composite.uniforms['uAspect']!.value = w / h;
@@ -407,17 +450,29 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     }
   }
 
+  /** On demand (window resize, start): reads the canvas size now instead of waiting for the observer. */
+  function resize(): void {
+    cssW = canvas.clientWidth || 1;
+    cssH = canvas.clientHeight || 1;
+    fit();
+  }
+
   function setTier(t: Tier): void {
+    if (t === tier && lastW > 0) return;
     tier = t;
     settings = { ...TIER_SETTINGS[t] };
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.dpr));
     pipeline.setBloomLevels(settings.bloomLevels);
     pipeline.settings.shimmer = settings.shimmer;
     fx.sparkScale = settings.sparkScale;
     sal?.setQuality(t);
     ws.setDecor(t);
-    lastW = 0;
-    resize();
+    fit();
+  }
+
+  function setScale(step: number): void {
+    scaleStep = Math.max(0, Math.min(SCALE_STEPS.length - 1, step));
+    pipeline.setScale(SCALE_STEPS[scaleStep]!);
+    pipeline.view(glass.outerMat.uniforms['uView']!.value as THREE.Vector2);
   }
 
   // ---------------------------------------------------------------- order and attempt
@@ -720,7 +775,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     time += dt;
-    resize();
+    fit();
     readSim(view, frame);
     const phase = opts.phase ?? 'play';
 
@@ -791,16 +846,20 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const pool = ws.tablePool.material as THREE.MeshBasicMaterial;
     const hY = glassCenterW.y - tableTop;
     pool.opacity = Math.min(0.9, (gI * 9 + fireVis * 0.6) / (hY * hY * 0.05 + 3));
+    // a pool of light too faint to see is not drawn at all
+    ws.tablePool.visible = pool.opacity > 0.004;
     pool.color.setRGB(cr, cg * 0.9, cb);
     ws.tablePool.position.set(glassCenterW.x, tableTop + 0.08, glassCenterW.z);
     ws.tablePool.scale.set(glass.length * 2.2 + 12, glass.maxR * 5 + 12, 1);
     ws.tablePool.rotation.z = 0;
     const fpool = ws.floorPool.material as THREE.MeshBasicMaterial;
     fpool.opacity = Math.min(0.5, (gI * 16) / ((glassCenterW.y - fx.floorY) * 1.2 + 20));
+    ws.floorPool.visible = fpool.opacity > 0.004 && tier !== 'low';
     fpool.color.setRGB(cr, cg, cb);
     ws.floorPool.position.set(glassCenterW.x + 6, fx.floorY + 0.2, glassCenterW.z + 10);
     ws.floorPool.scale.set(90, 70, 1);
     pipeHotMat.opacity = Math.min(0.3,glowIntensity(frame.n > 0 ? 22 + (frame.T[0]! - 22) * (1 - coolK) : 22) * 0.3);
+    pipeHot.visible = pipeHotMat.opacity > 0.004;
     // the caustic and shadow of cooled glass on the table (or on the sill)
     const cold = 1 - heatAmount(meanT);
     if (onSill || sill) {
@@ -852,6 +911,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     }
 
     // passes
+    gpuTimer.begin();
     const glassVisible = glass.group.visible && (glass.group.parent !== spin || tiltPivot.visible);
     // the glass and ghost passes draw their own meshes directly instead of walking the scene
     // again (the walk is most of the CPU cost of a pass)
@@ -875,7 +935,52 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     (cu['uHeatSize']!.value as THREE.Vector2).set(((pr / Math.max(1, lastW)) * 1.6) / 1, (pr / Math.max(1, lastH)) * 2.4);
     cu['uShimmer']!.value = settings.shimmer && !reduced && glass.group.visible ? Math.min(1, heatAmount(meanT) * 1.2) : 0;
     pipeline.finish();
+    gpuTimer.end();
   }
+
+  // ---------------------------------------------------------------- GPU time per frame
+  // EXT_disjoint_timer_query_webgl2 (desktop Chrome and some Android). Queries are pooled and read
+  // a few frames late, never waited on. Without it the governor goes by frame intervals alone.
+  const gpuTimer = (() => {
+    const gl2 = renderer.getContext() as WebGL2RenderingContext;
+    const ext = (typeof WebGL2RenderingContext !== 'undefined' && gl2 instanceof WebGL2RenderingContext
+      ? gl2.getExtension('EXT_disjoint_timer_query_webgl2')
+      : null) as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
+    const free: WebGLQuery[] = [];
+    const busy: WebGLQuery[] = [];
+    let active: WebGLQuery | null = null;
+    const t = {
+      ms: -1,
+      begin(): void {
+        if (!ext || active || busy.length > 6) return;
+        const q = free.pop() ?? gl2.createQuery();
+        if (!q) return;
+        gl2.beginQuery(ext.TIME_ELAPSED_EXT, q);
+        active = q;
+      },
+      end(): void {
+        if (!ext) return;
+        if (active) {
+          gl2.endQuery(ext.TIME_ELAPSED_EXT);
+          busy.push(active);
+          active = null;
+        }
+        while (busy.length) {
+          const q = busy[0]!;
+          if (!gl2.getQueryParameter(q, gl2.QUERY_RESULT_AVAILABLE)) break;
+          busy.shift();
+          const disjoint = gl2.getParameter(ext.GPU_DISJOINT_EXT) as boolean;
+          if (!disjoint) t.ms = (gl2.getQueryParameter(q, gl2.QUERY_RESULT) as number) / 1e6;
+          free.push(q);
+        }
+      },
+      dispose(): void {
+        for (const q of [...free, ...busy]) gl2.deleteQuery(q);
+        free.length = busy.length = 0;
+      },
+    };
+    return t;
+  })();
 
   // ---------------------------------------------------------------- screen queries
   function toScreen(p: THREE.Vector3): { x: number; y: number; z: number } {
@@ -1012,6 +1117,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
 
   function dispose(): void {
     disposed = true;
+    sizeObserver?.disconnect();
+    gpuTimer.dispose();
     sal?.dispose();
     glass.dispose();
     ghost.dispose();
@@ -1026,21 +1133,66 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   resize();
   layout();
   void displayMeanT;
-  // compile every shader now, in parallel where the driver allows, instead of hitching on the
-  // first frames of play (and on the first crack or burst)
+  // Compile every shader now, in parallel where the driver allows (KHR_parallel_shader_compile),
+  // instead of stalling the first frames of play, the first breath of fire or the first crack.
+  // On Windows each program is an HLSL compile of 100–900 ms on the main thread if it happens at
+  // draw time. compile() walks hidden objects too (fire, shards, puddle, jacks), but the program
+  // it builds depends on where it will draw: into the HDR target (linear, no tone mapping), not
+  // the screen, so the target is set first or every program would be built twice. The room was
+  // already drawn once into the reflection cube above, so the environment map is in place.
+  let ready: Promise<void>;
   try {
     camera.position.copy(camGoal);
     camera.quaternion.copy(orientation(shot.yaw, shot.pitch));
     camera.updateMatrixWorld(true);
-    const was = [fx.shards.visible, fx.puddle.visible, caustic.group.visible];
-    fx.shards.visible = fx.puddle.visible = caustic.group.visible = true;
+    scene.updateMatrixWorld();
     for (const l of [LAYER_GLASS, LAYER_OVER, 0]) camera.layers.enable(l);
-    void renderer.compileAsync(scene, camera).finally(() => {
-      camera.layers.set(0);
-      [fx.shards.visible, fx.puddle.visible, caustic.group.visible] = was as [boolean, boolean, boolean];
-    });
+    const prevTarget = renderer.getRenderTarget();
+    renderer.setRenderTarget(pipeline.rtMain);
+    const compiling = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(prevTarget);
+    camera.layers.set(0);
+    const late = new Promise<void>((r) => setTimeout(r, 6000));
+    ready = Promise.race([compiling.then(() => undefined), late])
+      .catch(() => undefined)
+      .then(() => {
+        if (!disposed) warmDraw();
+      });
   } catch {
-    /* compile on first use */
+    camera.layers.set(0);
+    ready = Promise.resolve();
+  }
+
+  /**
+   * One draw of everything that is hidden now but drawn later (Sal's flame, sparks, shards, the
+   * puddle, the jacks, the cooled-glass caustic), into the real target, behind the poster. ANGLE
+   * on Direct3D finishes a program only when it first draws with it: without this the first
+   * breath of fire froze the game for 150 ms on Intel graphics.
+   */
+  function warmDraw(): void {
+    const shown: THREE.Object3D[] = [];
+    scene.traverse((o) => {
+      if (!o.visible) {
+        o.visible = true;
+        shown.push(o);
+      }
+    });
+    const shardCount = fx.shards.count;
+    fx.shards.count = Math.max(1, shardCount);
+    try {
+      scene.updateMatrixWorld();
+      for (const l of [LAYER_GLASS, LAYER_OVER, 0]) camera.layers.enable(l);
+      renderer.setRenderTarget(pipeline.rtMain);
+      renderer.render(scene, camera);
+      camera.layers.set(0);
+      pipeline.finish();
+    } catch (e) {
+      console.warn('[scene] warm-up draw failed', e);
+    }
+    camera.layers.set(0);
+    fx.shards.count = shardCount;
+    for (const o of shown) o.visible = false;
+    scene.updateMatrixWorld();
   }
 
   // internals for the render lab and screenshot scripts (not part of the contract)
@@ -1059,6 +1211,11 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
       return sal;
     },
     setTier,
+    setScale,
+    get gpuMs() {
+      return gpuTimer.ms;
+    },
+    ready,
     resize,
     dispose,
     gl: renderer.getContext(),

@@ -89,6 +89,14 @@ export class Workshop {
   private heatKey = '';
   private fast: FastEls = {};
   private frameNo = 0;
+  private frameCount = 0;
+  private cpuMs = 0;
+  private lastP = '';
+  private lastFill = '';
+  private lastSvg = '';
+  private lastMouth: HTMLElement | null = null;
+  private lastGauge: HTMLElement | null = null;
+  private lastDrawing: HTMLElement | null = null;
   private renderFailed = false;
   private companion: Companion | null = null;
   private desktop = false;
@@ -138,6 +146,10 @@ export class Workshop {
     });
     this.input.attach(this.layer);
     workshopAudio.armOnGesture();
+    // the poster stays up while the shaders compile in parallel; the first frames then draw
+    // without stalls instead of freezing on each new program
+    await scene.ready;
+    if (this.stopped) return;
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -260,8 +272,11 @@ export class Workshop {
     const dtMs = Math.max(0, Math.min(now - this.last, 250));
     this.last = now;
     this.raf = requestAnimationFrame(this.frame);
-    const lower = this.governor.sample(dtMs);
-    if (lower) this.scene?.setTier(lower);
+    const change = this.governor.sample(dtMs, this.scene ? this.scene.gpuMs : -1, this.cpuMs);
+    if (change && this.scene) {
+      this.scene.setTier(change.tier);
+      this.scene.setScale(change.scale);
+    }
     const session = this.session;
     const order = this.order;
     const world = this.world;
@@ -355,16 +370,31 @@ export class Workshop {
     workshopAudio.frame(f);
 
     this.paintFast(r, it.blow);
-    this.publish(r, coach?.finish ?? 'hidden', coach?.hint ?? null, it.blow);
+    // the HUD snapshot changes a few times a second: building and comparing it every other
+    // frame is plenty (a forced refresh, snapKey '', goes out at once)
+    if (this.snapKey === '' || (++this.frameCount & 1) === 0) this.publish(r, coach?.finish ?? 'hidden', coach?.hint ?? null, it.blow);
+    // script time of this frame, for the governor's next sample
+    this.cpuMs = performance.now() - now;
   };
 
   /** Per-frame values go straight into CSS variables; React only sees discrete changes. */
   private paintFast(r: Readout, blowing: boolean): void {
+    // every write of a style or of markup costs a style pass for the page: write only changes
     const el = this.fast;
-    if (el.mouth) el.mouth.style.setProperty('--p', (blowing ? Math.max(0.12, r.pressure) : r.pressure).toFixed(3));
-    if (el.gauge) el.gauge.style.setProperty('--fill', Math.min(1.1, r.fill).toFixed(3));
+    const p = (blowing ? Math.max(0.12, r.pressure) : r.pressure).toFixed(3);
+    if (el.mouth && (p !== this.lastP || el.mouth !== this.lastMouth)) {
+      this.lastP = p;
+      this.lastMouth = el.mouth;
+      el.mouth.style.setProperty('--p', p);
+    }
+    const fill = Math.min(1.1, r.fill).toFixed(3);
+    if (el.gauge && (fill !== this.lastFill || el.gauge !== this.lastGauge)) {
+      this.lastFill = fill;
+      this.lastGauge = el.gauge;
+      el.gauge.style.setProperty('--fill', fill);
+    }
     if (el.drawing && this.session && this.order && this.frameNo++ % 12 === 0) {
-      el.drawing.innerHTML = drawingSvg({
+      const svg = drawingSvg({
         order: orderProfile(this.order),
         yours: pieceProfile(this.session),
         width: 34,
@@ -372,6 +402,11 @@ export class Workshop {
         pad: 3,
         className: 'ticket__drawing',
       });
+      if (svg !== this.lastSvg || el.drawing !== this.lastDrawing) {
+        this.lastSvg = svg;
+        this.lastDrawing = el.drawing;
+        el.drawing.innerHTML = svg;
+      }
     }
     const heat = heatAmount(r.maxC);
     const key = heat.toFixed(2);
@@ -398,7 +433,9 @@ export class Workshop {
       mode: this.mode,
       armed: this.armed,
       seconds: Math.floor(session.state.tick / TICK_HZ),
-      fill: Math.round(Math.min(1.2, r.fill) * 50) / 50,
+      // coarse on purpose: the gauge follows the fill through a CSS variable every frame, and each
+      // new snapshot is a React render of the whole HUD (2 % steps were 10 renders a second)
+      fill: Math.round(Math.min(1.2, r.fill) * 10) / 10,
       over: r.over,
       tempC: Math.round(r.maxC / 10) * 10,
       blowing,

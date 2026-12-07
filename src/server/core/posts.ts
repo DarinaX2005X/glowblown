@@ -3,8 +3,9 @@
 
 import type { ChallengeResponse, CommentResponse, PieceSummary } from '../../shared/api';
 import { addDays, dayNumber, todayKey, weekday, type DayKey } from '../../shared/day';
-import { challengePostData } from '../../shared/postdata';
-import type { GestureLog } from '../../shared/sim';
+import { noteFor } from '../../shared/content';
+import { challengePostData, dailyPostData, type PostNote } from '../../shared/postdata';
+import type { GestureLog, Order } from '../../shared/sim';
 import type { CommentPreviewResponse, FlairResponse } from '../contract-next';
 import { cleanupCommission } from './commissions';
 import { Failure } from './errors';
@@ -14,7 +15,7 @@ import { K, TTL_SEC, expiry } from './keys';
 import { ownedImage, silhouetteCard } from './media';
 import { getDayOrder, getOrder } from './orders';
 import { LOCK_STALE_MS, pinnedComment, tryPin } from './pin';
-import { dailyPostDataFor, postDataSize, POST_DATA_MAX_BYTES } from './postdata';
+import { postDataSize, POST_DATA_MAX_BYTES } from './postdata';
 import type { CreatedThing, Deps, Viewer } from './ports';
 import type { ResolvedPost } from './post-scope';
 import {
@@ -28,7 +29,18 @@ import {
   talkPrompt,
 } from './text';
 
-export type EnsureResult = { status: 'created' | 'exists' | 'busy'; postId: string | null; url: string | null; day: DayKey };
+/** The customer's note for the post; a missing note never stops the day's post. */
+function noteOf(order: Order): PostNote | null {
+  try {
+    const note = noteFor(order);
+    return { by: note.customer.id, text: note.text, name: note.customer.name, role: note.customer.role };
+  } catch (error) {
+    console.warn('[daily] no note for the order', error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+export type EnsureResult ={ status: 'created' | 'exists' | 'busy'; postId: string | null; url: string | null; day: DayKey };
 
 /**
  * Creates the post of `day` unless it already exists. Safe to call from the hourly cron, the
@@ -50,7 +62,8 @@ export async function ensureDailyPost(deps: Deps, day: DayKey): Promise<EnsureRe
     const dayOrder = await getDayOrder(deps, day);
     const order = dayOrder.order;
     by = dayOrder.by?.username ?? null;
-    const postData = dailyPostDataFor(order, by);
+    // the customer's note travels in the post, so the feed prints the same words as the ticket
+    const postData = dailyPostData(order, by, noteOf(order));
     if (postDataSize(postData) > POST_DATA_MAX_BYTES) throw new Error('post data over 2 KB');
     const shareImageUrl = await silhouetteCard(deps, order.target, order.glass);
     post = await deps.reddit.submitDailyPost({

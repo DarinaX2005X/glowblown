@@ -1,0 +1,22 @@
+/* The day's log (kit .screen--board, .vitrine, .log-sheet, .row): the display plank lit from the
+   window and the ruled annealer log below it. */
+
+.af-vitrine.is-empty { grid-template-columns: repeat(2, 1fr); max-width: 520px; }
+.af-vitrine.is-single { grid-template-columns: 1fr; max-width: 360px; }
+.af-vitrine__glass { display: block; }
+.af-vitrine__glass svg { display: block; }
+.vitrine__item.is-first .af-vitrine__glass svg { filter: drop-shadow(0 0 22px color-mix(in srgb, var(--c-moon) 26%, transparent)); }
+.vitrine__item.is-you .tag { box-shadow: inset 0 -6px 0 color-mix(in srgb, var(--c-hot) 42%, transparent); }
+.af-vitrine[aria-busy] .vitrine__item { min-height: 196px; }
+
+.af-log .order__head { gap: var(--s-2); }
+.af-log .order__shop i, .af-log .order__shop i svg { display: block; width: 14px; height: 14px; color: var(--c-ink); }
+.af-log__count { color: var(--c-ink-quiet); }
+/* a skipped stretch of the log between the top ten and your line */
+.af-log__gap { height: 18px; border-bottom: 1px dashed var(--c-paper-rule); }
+.af-row--blank { pointer-events: none; }
+.af-log__failed { display: grid; gap: var(--s-1); justify-items: start; padding: var(--s-3) 0; color: var(--c-ink); }
+
+@media (max-width: 899px) {
+  .af-vitrine[aria-busy] .vitrine__item { min-height: 128px; }
+}

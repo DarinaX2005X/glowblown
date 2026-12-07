@@ -68,6 +68,10 @@ export class Fx {
   table = new THREE.Box3();
   emberRate = 1.4;
   sparkScale = 1;
+  private readonly m4 = new THREE.Matrix4();
+  private readonly v3 = new THREE.Vector3();
+  private readonly dq = new THREE.Quaternion();
+  private readonly eul = new THREE.Euler();
 
   constructor(scene: THREE.Scene, sprite: THREE.Texture, env: THREE.Texture) {
     const mk = (n: number, size: number) => {
@@ -166,20 +170,28 @@ export class Fx {
 
   update(dt: number, time: number, embersOn: boolean): void {
     // embers drifting up out of the furnace mouth
+    // nothing alive: nothing to upload or draw (most of the time for sparks, always on low for embers)
     const ep = (this.embers.geometry.attributes['position'] as THREE.BufferAttribute).array as Float32Array;
     const ec = (this.embers.geometry.attributes['color'] as THREE.BufferAttribute).array as Float32Array;
+    let embersAlive = 0;
     for (let i = 0; i < this.emberData.length; i++) {
       const e = this.emberData[i]!;
       if (e.life <= 0) {
         if (embersOn && Math.random() < dt * this.emberRate) {
-          e.p.copy(this.mouth).addScaledVector(this.mouthDir, 2).add(new THREE.Vector3((Math.random() - 0.5) * 14, (Math.random() - 0.1) * 10, (Math.random() - 0.5) * 6));
-          e.v.copy(this.mouthDir).multiplyScalar(3 + Math.random() * 5).add(new THREE.Vector3((Math.random() - 0.5) * 3, 7 + Math.random() * 8, 0));
+          e.p.copy(this.mouth).addScaledVector(this.mouthDir, 2);
+          e.p.x += (Math.random() - 0.5) * 14;
+          e.p.y += (Math.random() - 0.1) * 10;
+          e.p.z += (Math.random() - 0.5) * 6;
+          e.v.copy(this.mouthDir).multiplyScalar(3 + Math.random() * 5);
+          e.v.x += (Math.random() - 0.5) * 3;
+          e.v.y += 7 + Math.random() * 8;
           e.life = e.max = 2.5 + Math.random() * 3;
         } else {
           ep[i * 3 + 1] = -9999;
           continue;
         }
       }
+      embersAlive++;
       e.life -= dt;
       e.v.x += (Math.sin(time * 2 + i) * 3 - e.v.x * 0.3) * dt;
       e.p.addScaledVector(e.v, dt);
@@ -191,17 +203,22 @@ export class Fx {
       ec[i * 3 + 1] = 1.0 * k * k;
       ec[i * 3 + 2] = 0.18 * k * k;
     }
-    (this.embers.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-    (this.embers.geometry.attributes['color'] as THREE.BufferAttribute).needsUpdate = true;
+    this.embers.visible = embersAlive > 0;
+    if (embersAlive > 0) {
+      (this.embers.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
+      (this.embers.geometry.attributes['color'] as THREE.BufferAttribute).needsUpdate = true;
+    }
     // sparks
     const sp = (this.sparks.geometry.attributes['position'] as THREE.BufferAttribute).array as Float32Array;
     const sc = (this.sparks.geometry.attributes['color'] as THREE.BufferAttribute).array as Float32Array;
+    let sparksAlive = 0;
     for (let i = 0; i < this.sparkData.length; i++) {
       const s = this.sparkData[i]!;
       if (s.life <= 0) {
         sp[i * 3 + 1] = -9999;
         continue;
       }
+      sparksAlive++;
       s.life -= dt;
       s.v.y -= 90 * dt;
       s.v.multiplyScalar(1 - 1.1 * dt);
@@ -221,14 +238,17 @@ export class Fx {
       sc[i * 3 + 1] = (1.6 * k * k + 0.1) * s.heat;
       sc[i * 3 + 2] = 0.4 * k * k * k * s.heat;
     }
-    (this.sparks.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
-    (this.sparks.geometry.attributes['color'] as THREE.BufferAttribute).needsUpdate = true;
+    this.sparks.visible = sparksAlive > 0;
+    if (sparksAlive > 0) {
+      (this.sparks.geometry.attributes['position'] as THREE.BufferAttribute).needsUpdate = true;
+      (this.sparks.geometry.attributes['color'] as THREE.BufferAttribute).needsUpdate = true;
+    }
     // shards: fall, bounce once or twice, lie still and cool
     if (this.shardData.length) {
-      const m = new THREE.Matrix4();
-      const s3 = new THREE.Vector3();
-      const dq = new THREE.Quaternion();
-      const e = new THREE.Euler();
+      const m = this.m4;
+      const s3 = this.v3;
+      const dq = this.dq;
+      const e = this.eul;
       this.shardHeat = Math.max(25, this.shardHeat - dt * 240);
       this.shardMaterial.uniforms['uHeat']!.value = this.shardHeat;
       for (let i = 0; i < this.shardData.length; i++) {

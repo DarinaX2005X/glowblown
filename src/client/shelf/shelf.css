@@ -1,0 +1,80 @@
+/* The shelf room: planks on the wall under the window (kit .screen--shelf, .plank, .plank__slot).
+   Moonlight comes from the upper left, so each piece leaves its colour low and to the right: a
+   soft patch on the wall behind it and a bright one on the plank in its shadow. A full week lights
+   its plank. Gradients only, painted once; nothing here moves per frame. */
+
+/* the window over the planks: four panes of night in a dark frame, the moon low in the corner. Its
+   light falls down and to the right through the pieces, a soft slanted shaft. */
+.af-window {
+  position: relative; justify-self: start; width: min(380px, 62%); aspect-ratio: 16 / 9; margin-left: var(--s-6);
+  border: 10px solid #241b17; border-bottom-width: 14px; border-radius: 2px;
+  background:
+    radial-gradient(16% 26% at 20% 24%, var(--c-text), color-mix(in srgb, var(--c-moon) 60%, transparent) 40%, transparent 100%),
+    linear-gradient(172deg, color-mix(in srgb, var(--c-moon) 58%, var(--c-field-deep)), color-mix(in srgb, var(--c-moon) 34%, var(--c-field-deep)) 80%);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.5), 0 2px 0 rgb(169 193 255 / 0.18), 0 18px 30px -12px rgb(0 0 0 / 0.8);
+  pointer-events: none;
+}
+/* the mullions */
+.af-window::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent calc(50% - 4px), #241b17 calc(50% - 4px) calc(50% + 4px), transparent calc(50% + 4px)),
+    linear-gradient(180deg, transparent calc(50% - 4px), #241b17 calc(50% - 4px) calc(50% + 4px), transparent calc(50% + 4px));
+}
+/* the light it lets in */
+.af-window::after {
+  content: ""; position: absolute; z-index: -1; left: -10px; top: 100%; width: calc(100% + 20px); height: 640px;
+  transform: skewX(24deg); transform-origin: 0 0;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--c-moon) 10%, transparent) 25%, color-mix(in srgb, var(--c-moon) 7%, transparent) 75%, transparent);
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent 90%);
+  mask-image: linear-gradient(180deg, #000, transparent 90%);
+}
+.af-planks { isolation: isolate; }
+/* a phone shows the chosen piece first and the planks right under it: the window would only push them down */
+@media (max-width: 899px) {
+  .af-window { display: none; }
+  .af-planks { align-content: start; }
+}
+.af-plank__head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.af-plank__streak { color: var(--c-ink); }
+
+/* a piece's colour on the wall and on the plank */
+.af-plank .plank__row li { isolation: isolate; }
+.af-plank .plank__row li[style]::before {
+  content: ""; position: absolute; z-index: -1; left: 20%; right: -40%; bottom: 26px; height: 78%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 20%, transparent), transparent);
+  pointer-events: none;
+}
+.af-plank .plank__row li[style]::after {
+  content: ""; position: absolute; z-index: 1; left: 34%; right: -22%; bottom: 20px; height: 7px; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 75%, transparent), transparent);
+  mix-blend-mode: screen; pointer-events: none;
+}
+.af-plank.is-complete .plank__row::after {
+  box-shadow: 0 -1px 0 color-mix(in srgb, var(--c-moon) 70%, transparent), 0 -18px 32px -10px color-mix(in srgb, var(--c-moon) 30%, transparent), 0 8px 14px -6px rgb(0 0 0 / 0.85);
+}
+.af-plank.is-complete .plank__row li[style]::before { background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 34%, transparent), transparent); }
+
+.af-slot { position: relative; z-index: 2; }
+.af-slot svg, .af-plank .plank__slot svg { display: block; }
+.af-slot:focus-visible { outline-offset: 2px; }
+
+/* while the shelf loads: the plank and its empty places */
+.af-plank.is-skeleton .plank__slot { cursor: default; }
+.af-plank.is-skeleton .plank__slot::after { content: ""; width: 26px; height: 7px; border-radius: 50%; border: 1px solid rgb(244 238 230 / 0.12); margin-bottom: 1px; }
+
+.af-room__empty { display: grid; justify-items: start; }
+.af-room__note { --pad: var(--s-4); display: grid; gap: var(--s-1); justify-items: start; max-width: 420px; }
+
+/* the chosen piece under the window, its colour thrown on the sill beneath it */
+.af-detail { z-index: 1; }
+.af-detail__lit { position: relative; }
+.af-detail__lit svg { position: relative; z-index: 1; }
+.af-detail__lit::after {
+  content: ""; position: absolute; left: 30%; right: -30%; bottom: 2px; height: 16%; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--tint) 55%, transparent), transparent);
+  mix-blend-mode: screen; pointer-events: none;
+}
+.af-detail__fit { font-size: 44px; }
+.af-detail .order { --pad: 14px; gap: var(--s-3); padding-bottom: var(--s-4); }
+.af-detail .wk-rsheet__top { display: grid; grid-template-columns: auto 1fr; gap: var(--s-3); align-items: center; }
+.af-detail .order__shop i, .af-detail .order__shop i svg { display: block; width: 14px; height: 14px; color: var(--c-ink); }
