@@ -37,40 +37,91 @@ export type NoiseBuffers = Record<NoiseKind, AudioBuffer>;
 
 const FLOOR = 0.0001;
 
-export function makeNoiseBuffers(ctx: BaseAudioContext, rng: Rng): NoiseBuffers {
-  const len = Math.floor(ctx.sampleRate * 3);
-  const white = ctx.createBuffer(1, len, ctx.sampleRate);
-  const pink = ctx.createBuffer(1, len, ctx.sampleRate);
-  const brown = ctx.createBuffer(1, len, ctx.sampleRate);
-  const w = white.getChannelData(0);
-  const p = pink.getChannelData(0);
-  const b = brown.getChannelData(0);
-  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-  let last = 0;
-  for (let i = 0; i < len; i++) {
-    const x = rng() * 2 - 1;
-    w[i] = x;
-    // Paul Kellet's pink filter
-    b0 = 0.99886 * b0 + x * 0.0555179;
-    b1 = 0.99332 * b1 + x * 0.0750759;
-    b2 = 0.969 * b2 + x * 0.153852;
-    b3 = 0.8665 * b3 + x * 0.3104856;
-    b4 = 0.55 * b4 + x * 0.5329522;
-    b5 = -0.7616 * b5 - x * 0.016898;
-    p[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + x * 0.5362) * 0.11;
-    b6 = x * 0.115926;
-    last = (last + 0.02 * x) / 1.02;
-    b[i] = last * 3.5;
+/** Seconds of each noise loop. Two is plenty: every use starts at a random offset and filters it. */
+export const NOISE_SECONDS = 2;
+const NOISE_RATE = 44100;
+
+/**
+ * The three noise loops as plain arrays. They can be filled in small pieces before the first
+ * touch (the cost never lands in a frame or in the gesture) and are copied into a context's
+ * buffers later. They are made at 44.1 kHz; a context at another rate resamples a noise loop
+ * without anyone hearing the difference.
+ */
+export class NoiseTable {
+  readonly white = new Float32Array(NOISE_RATE * NOISE_SECONDS);
+  readonly pink = new Float32Array(NOISE_RATE * NOISE_SECONDS);
+  readonly brown = new Float32Array(NOISE_RATE * NOISE_SECONDS);
+  private pos = 0;
+  private b0 = 0;
+  private b1 = 0;
+  private b2 = 0;
+  private b3 = 0;
+  private b4 = 0;
+  private b5 = 0;
+  private b6 = 0;
+  private last = 0;
+  private sealed = false;
+
+  constructor(private readonly rng: Rng) {}
+
+  get done(): boolean {
+    return this.sealed;
   }
-  // Make the loops seamless: blend the last 0.05 s into the first.
-  const fade = Math.floor(ctx.sampleRate * 0.05);
-  for (const d of [w, p, b]) {
-    for (let i = 0; i < fade; i++) {
-      const k = i / fade;
-      d[len - fade + i] = (d[len - fade + i] ?? 0) * (1 - k) + (d[i] ?? 0) * k;
+
+  /** Fills up to `count` more samples of each loop. Returns true when the table is complete. */
+  step(count: number): boolean {
+    if (this.sealed) return true;
+    const len = this.white.length;
+    const end = Math.min(len, this.pos + count);
+    const rng = this.rng;
+    const w = this.white;
+    const p = this.pink;
+    const b = this.brown;
+    let { b0, b1, b2, b3, b4, b5, b6, last } = this;
+    for (let i = this.pos; i < end; i++) {
+      const x = rng() * 2 - 1;
+      w[i] = x;
+      // Paul Kellet's pink filter
+      b0 = 0.99886 * b0 + x * 0.0555179;
+      b1 = 0.99332 * b1 + x * 0.0750759;
+      b2 = 0.969 * b2 + x * 0.153852;
+      b3 = 0.8665 * b3 + x * 0.3104856;
+      b4 = 0.55 * b4 + x * 0.5329522;
+      b5 = -0.7616 * b5 - x * 0.016898;
+      p[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + x * 0.5362) * 0.11;
+      b6 = x * 0.115926;
+      last = (last + 0.02 * x) / 1.02;
+      b[i] = last * 3.5;
     }
+    this.b0 = b0; this.b1 = b1; this.b2 = b2; this.b3 = b3; this.b4 = b4; this.b5 = b5; this.b6 = b6; this.last = last;
+    this.pos = end;
+    if (end < len) return false;
+    // Make the loops seamless: blend the last 0.05 s into the first.
+    const fade = Math.floor(NOISE_RATE * 0.05);
+    for (const d of [w, p, b]) {
+      for (let i = 0; i < fade; i++) {
+        const k = i / fade;
+        d[len - fade + i] = (d[len - fade + i] ?? 0) * (1 - k) + (d[i] ?? 0) * k;
+      }
+    }
+    this.sealed = true;
+    return true;
   }
-  return { white, pink, brown };
+
+  /** The loops as buffers of this context. */
+  toBuffers(ctx: BaseAudioContext): NoiseBuffers {
+    this.step(Infinity);
+    const make = (data: Float32Array): AudioBuffer => {
+      const buf = ctx.createBuffer(1, data.length, NOISE_RATE);
+      buf.getChannelData(0).set(data);
+      return buf;
+    };
+    return { white: make(this.white), pink: make(this.pink), brown: make(this.brown) };
+  }
+}
+
+export function makeNoiseBuffers(ctx: BaseAudioContext, rng: Rng): NoiseBuffers {
+  return new NoiseTable(rng).toBuffers(ctx);
 }
 
 export class Synth {
@@ -82,8 +133,9 @@ export class Synth {
     readonly out: AudioNode,
     readonly rng: Rng,
     private readonly voices: VoiceLimiter,
+    table?: NoiseTable,
   ) {
-    this.noise = makeNoiseBuffers(ctx, rng);
+    this.noise = (table ?? new NoiseTable(rng)).toBuffers(ctx);
   }
 
   /** A random factor 1 +- spread. */
@@ -123,7 +175,7 @@ export class Synth {
       this.voices.release();
       g.disconnect();
     };
-    s.start(o.at, this.rng() * 2);
+    s.start(o.at, this.rng() * (NOISE_SECONDS - 0.5));
     s.stop(end + 0.03);
   }
 
