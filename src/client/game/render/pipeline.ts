@@ -43,7 +43,9 @@ export class Pipeline {
      void main(){ vec3 c = texture2D(t, vUv * uS).rgb;
      // one bad pixel (inf or NaN from a too bright light) must not spread through the blur
      if (!(c.r == c.r && c.g == c.g && c.b == c.b)) c = vec3(0.0);
-     c = min(c, vec3(60.0));
+     // a cap on what one pixel gives the glow: above it the halo stops growing (a flame next to the
+     // camera made a glare of a third of the screen)
+     c = min(c, vec3(10.0));
      float l = max(c.r, max(c.g, c.b));
      float k = smoothstep(uTh, uTh * 2.4, l); gl_FragColor = vec4(c * k, 1.0); }`,
     { t: { value: null }, uTh: { value: 1.0 }, uS: { value: new THREE.Vector2(1, 1) } }

@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { glslNoise, glslRoomReflections } from './glass';
-import { brickTexture, floorTexture, furnaceFaceTexture, furnaceHeatTexture, glowSprite, steelTexture, woodTexture } from './textures';
+import { brickTexture, floorTexture, furnaceFaceTexture, furnaceHeatTexture, glowSprite, marverTexture, steelTexture, woodTexture } from './textures';
 
 /**
  * The furnace mouth as a deep round tunnel drawn on one disc: for each pixel the view ray is
@@ -92,7 +92,7 @@ const skyMat = () =>
     uniform vec2 uMoon; varying vec2 vUv;
     void main(){
       vec3 top = vec3(0.012, 0.022, 0.06);
-      vec3 low = vec3(0.06, 0.1, 0.22);
+      vec3 low = vec3(0.085, 0.14, 0.3);
       vec3 c = mix(low, top, smoothstep(0.0, 1.0, vUv.y));
       vec2 d = (vUv - uMoon) * vec2(1.0, 1.4);
       float r = length(d);
@@ -249,9 +249,9 @@ export class Workshop {
 
     // sky: the moonlit room above; ground: the warm floor lit by the furnace. Faces turned to us
     // get a little of both, so nothing that faces the camera goes to dead navy
-    this.hemi = new THREE.HemisphereLight(0x2c3446, 0x3a2214, 2.0);
+    this.hemi = new THREE.HemisphereLight(0x34302e, 0x3a2214, 1.8);
     scene.add(this.hemi);
-    this.moon = new THREE.DirectionalLight(0x8fb4ff, 0.9);
+    this.moon = new THREE.DirectionalLight(0x8fb4ff, 0.65);
     scene.add(this.moon, this.moon.target);
     this.furnaceLight = new THREE.PointLight(0xff7a30, FURNACE_I, 0, 1.35);
     scene.add(this.furnaceLight);
@@ -401,7 +401,9 @@ export class Workshop {
     const sillMesh = new THREE.Mesh(new THREE.BoxGeometry(w * 2 + 70, 3, 22), new THREE.MeshStandardMaterial({ map: wood, color: 0xb08a68, roughness: 0.65 }));
     sillMesh.position.set(0, -h - t - 1.5, 9);
     this.windowGroup.add(sillMesh);
-    this.sillTop.set(0, -h - t, 10);
+    // today's piece stands in front of the middle of the left pane, not the mullion: through clear
+    // glass you must see the bright night sky, not a black bar
+    this.sillTop.set(-w * 0.5, -h - t, 10);
     // a few finished pieces on the sill, catching the moon
     const tints = ['#7fd8b8', '#6f93ff', '#cdeee2'];
     const geos = shelfPieces();
@@ -434,11 +436,13 @@ export class Workshop {
   }
 
   private buildTable(): void {
-    const steelTex = steelTexture();
-    steelTex.repeat.set(2, 1);
+    // warm worked steel: it is most of the lower half of a phone. Polished-metal settings made it a
+    // mirror of the night window, a blue-violet field under the warm glow
+    const steelTex = marverTexture();
+    steelTex.repeat.set(1.4, 1.4);
     const top = new THREE.Mesh(
       new THREE.BoxGeometry(TABLE_X, 3, TABLE_Z),
-      new THREE.MeshStandardMaterial({ map: steelTex, color: 0x484a4e, roughness: 0.52, metalness: 0.92, envMapIntensity: 0.75 })
+      new THREE.MeshStandardMaterial({ map: steelTex, color: 0x5a4c42, roughness: 0.66, metalness: 0.55, envMapIntensity: 0.28 })
     );
     top.name = 'marverTop';
     top.position.y = -1.5;

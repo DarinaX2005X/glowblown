@@ -6,4 +6,5 @@ export { drawingSvg } from '@kit/object/drawing';
 export { hand, icon, shopMark } from '@kit/ui/icons';
 export { breathDial, esc, hintPress, hintTilt, hintTurn } from '@kit/ui/components';
 export { sceneHtml } from '@kit/object/scene';
+export { glassGroup } from '@kit/object/glass';
 export { stageSvg } from '@kit/object/stage';

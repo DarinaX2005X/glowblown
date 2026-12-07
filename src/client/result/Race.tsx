@@ -10,7 +10,7 @@ import './after.css';
 import { useEffect, useRef, useState } from 'react';
 import type { Profile } from '@kit/object/profiles';
 import type { GhostResponse, InitResponse } from '../../shared/api';
-import { createGhost, RING_COUNT, type Ghost, type Order, type Session } from '../../shared/sim';
+import { createGhost, RING_COUNT, TICK_HZ, type Ghost, type Order, type Session } from '../../shared/sim';
 import { drawingSvg } from '../game/hud/kit';
 import type { Companion, HudSnap, Mode, Stage } from '../game/loop';
 import { api, isError } from '../lib/api';
@@ -26,12 +26,12 @@ type Props = { workshop: RaceWorkshop | null; init: InitResponse; snap?: HudSnap
 /** How often the race looks at the workshop and redraws the rival's glass. */
 const LOOK_MS = 200;
 
-type View = { on: boolean; armed: boolean; ended: boolean };
+type View = { on: boolean; armed: boolean; ended: boolean; sec: number };
 
 export function Race({ workshop, init }: Props) {
   const racing = init.post.kind === 'challenge' || init.post.kind === 'commission';
   const [rival, setRival] = useState<GhostResponse | null>(null);
-  const [view, setView] = useState<View>({ on: false, armed: false, ended: false });
+  const [view, setView] = useState<View>({ on: false, armed: false, ended: false, sec: 0 });
   const drawing = useRef<HTMLDivElement>(null);
   const shop = useRef(workshop);
   useEffect(() => {
@@ -70,8 +70,13 @@ export function Race({ workshop, init }: Props) {
       }
       const el = drawing.current;
       if (run && el && working) el.innerHTML = drawingSvg({ order: run.target, yours: ghostProfile(run.ghost), width: 46, height: 62, pad: 3 });
-      const next: View = { on: working && run !== null, armed: (cur?.session?.state.tick ?? 0) > 0, ended: run?.ghost.done() ?? false };
-      setView((v) => (v.on === next.on && v.armed === next.armed && v.ended === next.ended ? v : next));
+      const next: View = {
+        on: working && run !== null,
+        armed: (cur?.session?.state.tick ?? 0) > 0,
+        ended: run?.ghost.done() ?? false,
+        sec: Math.floor((run?.ghost.state.tick ?? 0) / TICK_HZ),
+      };
+      setView((v) => (v.on === next.on && v.armed === next.armed && v.ended === next.ended && v.sec === next.sec ? v : next));
     };
     look();
     const timer = window.setInterval(look, LOOK_MS);
@@ -84,13 +89,19 @@ export function Race({ workshop, init }: Props) {
   return (
     <aside className="paper af-race" style={{ ['--tilt' as string]: '1.6deg' }} aria-label={`Racing ${name}`}>
       <span className="tape tape--top" aria-hidden="true" />
-      <span className="tag tag--s af-race__name" style={{ ['--r' as string]: '-2deg' }}>
-        {name}
-      </span>
+      <div className="af-race__head">
+        <span className="tag tag--s af-race__name" style={{ ['--r' as string]: '-2deg' }}>
+          {name}
+        </span>
+        {/* their clock runs beside yours: the race reads as now, not as a record */}
+        <span className={`af-race__clock num${view.ended ? ' is-ended' : ''}`} aria-hidden="true">
+          {Math.floor(view.sec / 60)}:{String(view.sec % 60).padStart(2, '0')}
+        </span>
+      </div>
       <div className="af-race__body">
         <div ref={drawing} className="af-race__drawing" aria-hidden="true" />
         <p className={`af-race__state${view.ended ? ' is-ended' : ''}`} aria-live="polite">
-          {!view.armed ? 'Starts with your first touch' : view.ended ? outcome : 'Still on the pipe'}
+          {!view.armed ? 'Racing you from your first touch' : view.ended ? `Done: ${outcome}` : 'Blowing beside you'}
         </p>
       </div>
     </aside>

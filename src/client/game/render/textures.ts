@@ -154,6 +154,61 @@ export function floorTexture(): THREE.CanvasTexture {
   return tex(c);
 }
 
+/**
+ * The marver top: a slab of old steel worked for years. Warm dark grey, brushed along the length
+ * the glass is rolled, soot rings where hot gathers were set down, straw and bronze heat tint, the
+ * odd bright scratch. Nothing blue in it: it fills the lower half of a phone screen.
+ */
+export function marverTexture(): THREE.CanvasTexture {
+  const [c, g] = canvas(512, 512);
+  const r = rng(131);
+  g.fillStyle = '#6e655d';
+  g.fillRect(0, 0, 512, 512);
+  // brushed along x
+  for (let y = 0; y < 512; y++) {
+    g.fillStyle = `rgba(${r() < 0.5 ? '20,14,10' : '235,220,200'},${r() * 0.07})`;
+    g.fillRect(0, y, 512, 1);
+  }
+  // heat tint: straw, bronze, a little rust
+  const tints = ['rgba(190,140,60,0.16)', 'rgba(150,90,40,0.16)', 'rgba(120,60,30,0.12)'];
+  for (let k = 0; k < 14; k++) {
+    const x = r() * 512;
+    const y = r() * 512;
+    const grd = g.createRadialGradient(x, y, 4, x, y, 30 + r() * 70);
+    grd.addColorStop(0, tints[k % 3]!);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 512, 512);
+  }
+  // soot where gathers were set down and rolled: dark rings and smears
+  for (let k = 0; k < 22; k++) {
+    const x = r() * 512;
+    const y = r() * 512;
+    const rad = 8 + r() * 36;
+    g.strokeStyle = `rgba(10,7,5,${0.12 + r() * 0.2})`;
+    g.lineWidth = 1 + r() * 4;
+    g.beginPath();
+    g.ellipse(x, y, rad * (1.2 + r()), rad, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.fillStyle = `rgba(10,7,5,${0.05 + r() * 0.12})`;
+    g.beginPath();
+    g.ellipse(x + rad * 0.3, y, rad * (2 + r() * 2), rad * 0.5, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  // bright scratches across the grain
+  for (let k = 0; k < 40; k++) {
+    g.strokeStyle = `rgba(240,225,205,${0.06 + r() * 0.12})`;
+    g.lineWidth = 0.6 + r();
+    g.beginPath();
+    const x = r() * 512;
+    const y = r() * 512;
+    g.moveTo(x, y);
+    g.lineTo(x + (r() - 0.5) * 120, y + (r() - 0.5) * 30);
+    g.stroke();
+  }
+  return tex(c);
+}
+
 /** Brushed steel with heat-tint stains (marver, bench rails, furnace bands). */
 export function steelTexture(): THREE.CanvasTexture {
   const [c, g] = canvas(256, 256);

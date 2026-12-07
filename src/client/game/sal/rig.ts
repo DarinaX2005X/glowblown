@@ -389,7 +389,7 @@ export class SalRig implements Sal {
     this.rig.add(this.root);
 
     // fire lives in the mount space
-    const max = typeof ctx.fireLight.userData.max === 'number' ? (ctx.fireLight.userData.max as number) : 170;
+    const max = typeof ctx.fireLight.userData.max === 'number' ? (ctx.fireLight.userData.max as number) : 110;
     this.fire = new Fire(ctx.fireLight, max);
     this.fire.rate = D.rate;
     ctx.mount.add(this.fire.group);

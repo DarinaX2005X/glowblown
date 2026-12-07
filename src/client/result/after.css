@@ -31,6 +31,7 @@
 
 /* ---------- the returned order ---------- */
 .af-result.is-under { pointer-events: none; }
+.af-result.is-roomed, .af-wall.is-roomed, .af-mute.is-roomed { visibility: hidden; }
 .af-result .order__shop { color: var(--c-ink); font-weight: 700; }
 
 /* the customer's word: written on the order on a phone, a slip of its own beside the piece on a wide screen */
@@ -108,7 +109,10 @@
   pointer-events: none;
   animation: wk-rise var(--m-flow) var(--ease-clink) both;
 }
-.af-race__name { justify-self: start; max-width: 100%; }
+.af-race__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 0; }
+.af-race__name { justify-self: start; min-width: 0; max-width: 100%; }
+.af-race__clock { font: var(--t-label); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c-ink); }
+.af-race__clock.is-ended { color: var(--c-ink-quiet); }
 .af-race__body { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: var(--s-2); align-items: center; }
 .af-race__drawing, .af-race__drawing svg { display: block; width: 46px; height: 62px; }
 .af-race__state { font: var(--t-note); font-stretch: var(--wdth-note); color: var(--c-ink-quiet); }

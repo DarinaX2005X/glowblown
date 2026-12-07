@@ -205,6 +205,7 @@ void main() {
   vec3 vn = normalize(vViewN);
   vec2 off = vn.xy * (0.02 + 0.045 * clamp(vThick, 0.0, 1.2)) * uRefract * uView;
   vec3 behind = texture2D(uScene, clamp(suv - off, vec2(0.001), uView - 0.001)).rgb;
+  if (!(behind.r == behind.r && behind.g == behind.g && behind.b == behind.b)) behind = vec3(0.0);
   vec3 tint = mix(uTint, uRuby, clamp(vDose, 0.0, 1.0));
   tint = mix(tint, uCaneColor, cane * 0.85);
   // a blown wall is thin: most of the light passes, tinted by the sort; the colour deepens where
@@ -225,7 +226,9 @@ void main() {
   float win = windowSeen(vWorld, R);
   float mouth = mouthSeen(vWorld, R);
   float specF = 0.08 + 0.92 * pow(1.0 - cosT, 3.0);
-  col += vec3(0.55, 0.72, 1.0) * win * (0.5 + 0.9 * specF) * (1.0 - 0.3 * hot);
+  // (grazing rays go behind the piece: on the sill the window behind it fills the whole edge, so
+  // this follows the fresnel closely or it paints a thick white ring)
+  col += vec3(0.55, 0.72, 1.0) * win * (0.12 + 0.6 * specF * specF) * (1.0 - 0.3 * hot);
   col += vec3(1.0, 0.62, 0.3) * mouth * (1.2 + 2.6 * specF);
   // the one sharp window glint: it is what makes the drop wet and the cold piece glass
   float glint = windowGlint(vn, vec2(0.15, 0.21));
@@ -297,7 +300,9 @@ void main() {
   vec3 env = textureCube(uEnv, vec3(-R.x, R.yz)).rgb;
   float F = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
   c += env * F * 0.5;
-  gl_FragColor = vec4(c, 1.0);
+  // this is added into the frame the outer glass refracts: one NaN here would read as a black hole
+  if (!(c.r == c.r && c.g == c.g && c.b == c.b)) c = vec3(0.0);
+  gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
 }
 `;
 
@@ -505,9 +510,16 @@ export class GlassMesh {
       const r = inner ? innerR(k) : this.pr[k]!;
       let dz = this.pz[kn]! - this.pz[kp]!;
       let dr = inner ? innerR(kn) - innerR(kp) : this.pr[kn]! - this.pr[kp]!;
-      const l = Math.hypot(dz, dr) || 1;
-      dz /= l;
-      dr /= l;
+      const l = Math.hypot(dz, dr);
+      if (l < 1e-6) {
+        // rings on top of each other (a pinched end, a thick base): a zero normal is NaN in the
+        // shader, and NaN blended into the frame turns the whole cavity black. Face the axis end.
+        dz = 0;
+        dr = -1;
+      } else {
+        dz /= l;
+        dr /= l;
+      }
       const nz = -dr;
       const nr = dz;
       const th = Math.min(this.ph[k]!, Math.max(this.pr[k]!, 0.05));

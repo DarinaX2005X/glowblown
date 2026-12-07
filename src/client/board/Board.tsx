@@ -3,7 +3,8 @@
 // annealer log, the shop's ruled form where every piece that went in is written down: the place, the
 // piece drawn in section, the name by hand, the fit and the time printed. Your line is run over with
 // the molten highlighter; the master's piece closes the log. Nobody here yet: the master's piece and
-// yours stand on the plank, and the log says the master's is the one to beat.
+// yours stand on the plank, your line is the log's first, and the master's line below it is the
+// order itself (always a full fit), with the time it was blown in.
 
 import '@kit/surfaces.css';
 import '../result/room.css';
@@ -188,7 +189,8 @@ export function Board({ order, postKind, username, onClose, data, mine = null }:
           )}
           {board && empty && (
             <p className="board__empty">
-              Nobody else has blown this order yet. {commission && order.author ? master : `The ${master.toLowerCase()}`} is the one to beat.
+              {me ? 'Nobody else has blown this order yet, so yours is the first line. ' : 'Nobody has blown this order yet. '}
+              {commission && order.author ? master : `The ${master.toLowerCase()}`} at the foot is the order itself, blown in {clock(order.par.timeTicks)}.
             </p>
           )}
           {board && (
@@ -196,6 +198,7 @@ export function Board({ order, postKind, username, onClose, data, mine = null }:
               {rest.map((r) => (
                 <LogRow key={r.username} row={r} you={r.username === username} />
               ))}
+              {empty && me && <LogRow row={me} you />}
               {meBelow && !empty && (
                 <>
                   <li className="af-log__gap" aria-hidden="true" />

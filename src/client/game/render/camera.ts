@@ -19,32 +19,36 @@ export type Shot = {
   box: THREE.Vector2;
 };
 
-/** Phones and other tall frames: the piece in the upper half, the bottom third free for the thumb. */
+/**
+ * Phones and other tall frames: the piece large in the upper half, the bottom third free for the
+ * thumb. The yaw is small enough that a body of revolution shows its profile (the order is drawn in
+ * profile too) and never turns its tip to the camera like a disc, large enough to read as volume.
+ */
 export function shotFor(aspect: number): Shot {
   if (aspect < 0.8) {
     return {
-      yaw: THREE.MathUtils.degToRad(28),
-      pitch: THREE.MathUtils.degToRad(23),
+      yaw: THREE.MathUtils.degToRad(17),
+      pitch: THREE.MathUtils.degToRad(19),
       fov: 40,
-      at: new THREE.Vector2(-0.12, 0.38),
-      box: new THREE.Vector2(0.74, 0.32),
+      at: new THREE.Vector2(-0.04, 0.3),
+      box: new THREE.Vector2(0.9, 0.4),
     };
   }
   if (aspect < 1.25) {
     return {
-      yaw: THREE.MathUtils.degToRad(26),
-      pitch: THREE.MathUtils.degToRad(22),
+      yaw: THREE.MathUtils.degToRad(17),
+      pitch: THREE.MathUtils.degToRad(19),
       fov: 36,
-      at: new THREE.Vector2(-0.06, 0.24),
-      box: new THREE.Vector2(0.62, 0.5),
+      at: new THREE.Vector2(-0.06, 0.22),
+      box: new THREE.Vector2(0.66, 0.52),
     };
   }
   return {
-    yaw: THREE.MathUtils.degToRad(25),
-    pitch: THREE.MathUtils.degToRad(20),
+    yaw: THREE.MathUtils.degToRad(17),
+    pitch: THREE.MathUtils.degToRad(17),
     fov: 32,
-    at: new THREE.Vector2(-0.14, 0.12),
-    box: new THREE.Vector2(0.48, 0.56),
+    at: new THREE.Vector2(-0.12, 0.12),
+    box: new THREE.Vector2(0.5, 0.58),
   };
 }
 

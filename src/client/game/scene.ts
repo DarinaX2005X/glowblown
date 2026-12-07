@@ -291,8 +291,9 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   function subject(): { L: number; R: number } {
     // never frame tighter than a mid-sized flask: a 3 cm ornament still reads large, and Sal, the
     // pipe and the furnace keep the size they have in the world instead of filling the screen
-    const L = Math.max(target ? target.length : 0, glass.length, 11);
-    const R = Math.max(target ? target.maxR : 0, glass.maxR, 4.5);
+    const tall = camera.aspect < 0.8;
+    const L = Math.max(target ? target.length : 0, glass.length, tall ? 9 : 11);
+    const R = Math.max(target ? target.maxR : 0, glass.maxR, tall ? 3.8 : 4.5);
     return { L, R };
   }
 
@@ -357,7 +358,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
       // never between the camera and the drop: the seat is where the ray through that screen
       // point meets the table, and never nearer to the camera than the piece
       const tanV = Math.tan(THREE.MathUtils.degToRad(shot.fov) / 2);
-      const dir = new THREE.Vector3(0.5 * tanV * aspect, -0.2 * tanV, -1).normalize().applyQuaternion(cam.quaternion);
+      const dir = new THREE.Vector3(0.5 * tanV * aspect, -0.3 * tanV, -1).normalize().applyQuaternion(cam.quaternion);
       const t = (tableY + 4 * salK - pos.y) / Math.min(-1e-3, dir.y);
       const hitP = pos.clone().addScaledVector(dir, t);
       const depthOf = (p: THREE.Vector3) => p.clone().sub(pos).dot(new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion));
@@ -499,6 +500,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     hanging = (o.techniques ?? []).includes('tilt') || ['longneck', 'icicle', 'teardrop'].includes(o.shape);
     ghost.setTarget(target.z, target.r, target.n);
     ghost.setAlpha(1, 0);
+    // the walk to the sill hides the order's vessel; every new piece has its order again
+    ghost.group.visible = true;
     applyLook(o);
     end = null;
     sill = null;
@@ -644,34 +647,72 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     return { yaw: shot.yaw, pitch: THREE.MathUtils.degToRad(9), fov: 32, at: new THREE.Vector2(-0.3, 0.04), box: new THREE.Vector2(0.2, 0.32) };
   }
 
-  /** Where the finished piece stands: upright on the sill, mouth up. */
+  /** World box of the glass under a rotation q (no translation), from its rings. */
+  function posedBox(q: THREE.Quaternion, out: THREE.Box3): THREE.Box3 {
+    out.makeEmpty();
+    const a = tmp2.set(1, 0, 0).applyQuaternion(q);
+    const ex = Math.sqrt(Math.max(0, 1 - a.x * a.x));
+    const ey = Math.sqrt(Math.max(0, 1 - a.y * a.y));
+    const ez = Math.sqrt(Math.max(0, 1 - a.z * a.z));
+    const c = new THREE.Vector3();
+    for (let k = 0; k < glass.pz.length; k++) {
+      const r = glass.pr[k]!;
+      c.set(glass.pz[k]!, glass.py[k]!, glass.px[k]!).applyQuaternion(q);
+      out.expandByPoint(new THREE.Vector3(c.x - r * ex, c.y - r * ey, c.z - r * ez));
+      out.expandByPoint(new THREE.Vector3(c.x + r * ex, c.y + r * ey, c.z + r * ez));
+    }
+    return out;
+  }
+
+  /**
+   * Where the finished piece stands on the sill. A piece taller than wide stands mouth up on its
+   * closed end; a flat one (a plate, an overblown disc) stands on its rim like a plate on a shelf,
+   * its round face turned to us, so it never shows only its thin edge.
+   */
   function sillPose(): THREE.Matrix4 {
     const base = ws.sillPoint(new THREE.Vector3());
-    // the piece stands mouth up on its closed end. A piece that sagged is not straight: the line
-    // from the mouth to the tip (with the sag) is what stands vertical, so it does not lean
     const last = glass.pz.length - 1;
     const mouth = new THREE.Vector3(glass.pz[0]!, glass.py[0]!, glass.px[0]!);
     const tip = new THREE.Vector3(glass.pz[last]!, glass.py[last]!, glass.px[last]!);
     const along = tip.clone().sub(mouth);
     if (along.lengthSq() < 1e-6) along.set(1, 0, 0);
     along.normalize();
-    const q = new THREE.Quaternion().setFromUnitVectors(along, new THREE.Vector3(0, -1, 0));
-    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), shot.yaw + 0.4);
-    q.premultiply(turn);
-    // the tip touches the sill
-    const tipW = tip.clone().applyQuaternion(q);
-    const p = base.clone().sub(tipW);
+    const flat = glass.maxR * 2 > Math.max(glass.length, 1) * 1.25;
+    let q: THREE.Quaternion;
+    if (flat) {
+      // the axis points out of the window toward the room, turned a little aside and leaning back
+      const toCam = new THREE.Vector3(Math.sin(shot.yaw - 0.55), 0.28, Math.cos(shot.yaw - 0.55)).normalize();
+      q = new THREE.Quaternion().setFromUnitVectors(along, toCam);
+    } else {
+      // mouth up on its closed end. A piece that sagged is not straight: the line from the mouth to
+      // the tip (with the sag) is what stands vertical, so it does not lean
+      q = new THREE.Quaternion().setFromUnitVectors(along, new THREE.Vector3(0, -1, 0));
+      q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), shot.yaw + 0.4));
+    }
+    // its lowest point touches the sill, its middle over the spot kept free for it
+    const box = posedBox(q, new THREE.Box3());
+    const mid = box.getCenter(new THREE.Vector3());
+    const p = base.clone().add(new THREE.Vector3(-mid.x, -box.min.y, -mid.z));
     return new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1));
   }
 
   function sillCamera(outPos: THREE.Vector3, outQ: THREE.Quaternion): void {
     const s = sillShot(camera.aspect);
-    const base = ws.sillPoint(new THREE.Vector3());
-    const L = Math.max(4, glass.length);
-    const R = Math.max(3, glass.maxR);
-    const c = base.clone().add(new THREE.Vector3(0, L * 0.5, 0));
+    const pose = sillPose();
+    const pq = new THREE.Quaternion();
+    const pp = new THREE.Vector3();
+    pose.decompose(pp, pq, new THREE.Vector3());
+    const box = posedBox(pq, new THREE.Box3());
+    box.min.add(pp);
+    box.max.add(pp);
+    // never frame tighter than a small flask: a tiny piece still stands in a room
+    const size = box.getSize(new THREE.Vector3());
+    const grow = new THREE.Vector3(Math.max(0, 6 - size.x), Math.max(0, 8 - size.y), Math.max(0, 6 - size.z)).multiplyScalar(0.5);
+    box.min.sub(new THREE.Vector3(grow.x, 0, grow.z));
+    box.max.add(new THREE.Vector3(grow.x, grow.y * 2, grow.z));
+    const c = box.getCenter(new THREE.Vector3());
     const cs: THREE.Vector3[] = [];
-    for (const y of [0, L]) for (const x of [-R, R]) for (const z of [-R, R]) cs.push(base.clone().add(new THREE.Vector3(x, y, z)));
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) cs.push(new THREE.Vector3(x, y, z));
     const cam = camera.clone();
     solveFraming(cam, s, c, cs, outPos);
     outQ.copy(orientation(s.yaw, s.pitch));
@@ -824,6 +865,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
 
     // the order's vessel lights where the glass reached its wall
     ghost.updateCenter();
+    ghost.setPixel(renderer.getPixelRatio() * pipeline.scale);
     if (phase === 'play' || phase === 'idle') {
       if (opts.fit) ghost.updateReachFrom(opts.fit.reached, Math.min(1, dt * 6));
       else ghost.updateReach((z) => glass.radiusAt(z), Math.min(1, dt * 6));

@@ -112,7 +112,9 @@
 /* ---------- waiting and failure ---------- */
 .wk-poster { position: absolute; inset: 0; z-index: 3; overflow: hidden; background: var(--c-field); container-type: size; pointer-events: none; transition: opacity var(--m-flow) var(--ease-flow); }
 .wk-poster.is-leaving { opacity: 0; }
-.wk-poster__stage { position: absolute; z-index: 2; top: 0; left: 50%; transform: translateX(-50%); }
+.wk-poster__stage { position: absolute; z-index: 2; inset: 0; }
+.wk-poster__frame { position: absolute; z-index: 1; max-width: none; display: block; }
+.wk-poster__drop { display: block; overflow: visible; }
 /* the waiting word is a strip of tape on the poster */
 .wk-wait {
   position: absolute; z-index: 4; left: 50%; bottom: max(var(--s-7), env(safe-area-inset-bottom)); transform: translateX(-50%) rotate(-1.5deg);

@@ -21,7 +21,11 @@ varying vec4 vCol;
 void main(){
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = aSize * projectionMatrix[1][1] * 0.5 * uViewH / max(0.001, -mv.z);
+  // sizes are in the mount's units: scale them with it like the positions (Sal sits scaled down)
+  float sc = length(modelMatrix[0].xyz);
+  // and never let one soft point grow past a fifth of the frame: the driver caps point sizes, and a
+  // capped sprite reads as a square glare
+  gl_PointSize = min(aSize * sc * projectionMatrix[1][1] * 0.5 * uViewH / max(0.001, -mv.z), uViewH * 0.2);
   vCol = aCol;
 }`;
 
@@ -93,7 +97,8 @@ export class Fire {
     const size = new THREE.Vector2();
     this.points.onBeforeRender = (renderer) => {
       const rt = renderer.getRenderTarget();
-      this.pmat.uniforms.uViewH!.value = rt ? rt.height : renderer.getDrawingBufferSize(size).y;
+      // the frame may fill only part of the target (dynamic resolution): its viewport is the frame
+      this.pmat.uniforms.uViewH!.value = rt ? rt.viewport.w : renderer.getDrawingBufferSize(size).y;
     };
     this.group.add(this.points);
 
@@ -284,12 +289,12 @@ export class Fire {
       this.pos[n * 3] = this.tmp.x;
       this.pos[n * 3 + 1] = this.tmp.y;
       this.pos[n * 3 + 2] = this.tmp.z;
-      const f = L * 0.8;
-      this.col[n * 4] = 2.4 * f;
-      this.col[n * 4 + 1] = 0.9 * f;
-      this.col[n * 4 + 2] = 0.25 * f;
+      const f = L * 0.55;
+      this.col[n * 4] = 2.0 * f;
+      this.col[n * 4 + 1] = 0.75 * f;
+      this.col[n * 4 + 2] = 0.2 * f;
       this.col[n * 4 + 3] = 0;
-      this.siz[n] = glassR * 3.2 * (0.85 + 0.15 * Math.sin(this.time * 31));
+      this.siz[n] = glassR * 1.9 * (0.85 + 0.15 * Math.sin(this.time * 31));
       n++;
     }
     const g = this.points.geometry;

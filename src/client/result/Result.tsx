@@ -198,11 +198,13 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
     toggleMute();
   };
 
+  // the shelf and the log stand over the sill's frame: the order and the labels step out of the way
+  const roomed = open === 'shelf' || open === 'board';
   const rivalLine = rival && postKind === 'challenge' && sent.state === 'ok' ? rivalVerdict(rival, res) : null;
 
   return (
     <>
-      <nav className="af-wall" aria-label="The shop">
+      <nav className={`af-wall${roomed ? ' is-roomed' : ''}`} aria-label="The shop">
         {!apprentice && loggedIn && (
           <button type="button" className="af-label" aria-haspopup="dialog" onClick={() => setOpen('shelf')}>
             <span className="tag" style={{ ['--r' as string]: '-2.5deg' }}>
@@ -220,14 +222,14 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
       </nav>
       <button
         type="button"
-        className="icon-btn af-mute"
+        className={`icon-btn af-mute${roomed ? ' is-roomed' : ''}`}
         aria-label={muted ? 'Sound off' : 'Sound on'}
         aria-pressed={muted}
         onClick={mute}
         dangerouslySetInnerHTML={html(muted ? icon.soundOff() : icon.soundOn())}
       />
 
-      <section className={`wk-result af-result${apprentice ? ' is-apprentice' : ''}${open ? ' is-under' : ''}`} aria-live="polite" aria-hidden={open !== null || undefined}>
+      <section className={`wk-result af-result${apprentice ? ' is-apprentice' : ''}${open ? ' is-under' : ''}${roomed ? ' is-roomed' : ''}`} aria-live="polite" aria-hidden={open !== null || undefined}>
         <aside className="paper af-note af-note--wall" style={{ ['--tilt' as string]: '-2.2deg' }} aria-label={`${reaction.customer.name} on your piece`}>
           <span className="tape tape--top" aria-hidden="true" />
           <p className="af-note__text">{reaction.text}</p>

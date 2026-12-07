@@ -61,7 +61,7 @@ void main() {
   float reach = texture2D(uReach, vec2(vU, 0.5)).r;
   // the thin neck where the pipe holds the piece is not drawn: it would be two lines over the drop
   float body = smoothstep(1.9, 2.8, vR);
-  float w = 1.25 * uPx;
+  float w = 2.0 * uPx;
   // layer 1: the vessel as faint cold glass, a fresnel edge and the window caught on it
   vec3 R = reflect(-V, N);
   float fres = pow(1.0 - c, 3.0);
