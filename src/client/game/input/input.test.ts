@@ -1,8 +1,43 @@
 // The thumb's grammar and the refresh contract, without a browser.
 
 import { describe, expect, it } from 'vitest';
+import { createSession, generateOrder } from '../../../shared/sim';
+import { applyIntents, NO_INTENTS, type Technique } from './controls';
 import { Gestures, type GestureHost, type Zone } from './gestures';
-import type { Technique } from './controls';
+import { restoreSession } from './persist';
+
+describe('refresh in the middle of a piece', () => {
+  const order = generateOrder('2026-12-10');
+  const enabled = new Set<Technique>(order.techniques);
+  // a short scripted attempt: spins, two breaths, Sal's fire once
+  const play = (ticks: number, finish: boolean) => {
+    const s = createSession(order);
+    for (let t = 0; t < ticks && !s.done(); t++) {
+      const blow = (t > 30 && t < 90) || (t > 150 && t < 200);
+      const fire = t > 220 && t < 250;
+      applyIntents(s, { ...NO_INTENTS, blow, fire, done: finish && t === ticks - 1 }, t % 40 === 0 ? 90 : 0, enabled);
+      s.step();
+    }
+    return s;
+  };
+
+  it('a piece in progress comes back with the same log and the same glass', () => {
+    const live = play(260, false);
+    const back = restoreSession(order, { ev: live.log().ev, tick: live.state.tick, finished: false });
+    expect(back.log().ev).toEqual(live.log().ev);
+    expect(back.state.tick).toBe(live.state.tick);
+    expect(back.result().hash).toBe(live.result().hash);
+  });
+
+  it('a finished but unsent piece comes back finished, with the score the server will compute', () => {
+    const live = play(300, true);
+    expect(live.done()).toBe(true);
+    const back = restoreSession(order, { ev: live.log().ev, tick: live.state.tick, finished: true });
+    expect(back.done()).toBe(true);
+    expect(back.log()).toEqual(live.log());
+    expect(back.result()).toEqual(live.result());
+  });
+});
 
 function host(enabled: Technique[], zone: (x: number, y: number) => Zone = (_x, y) => (y > 600 ? 'breath' : y < 100 ? 'sal' : 'glass')) {
   const started: string[] = [];
@@ -87,6 +122,17 @@ describe('gestures', () => {
     g.up(1, 300, 50, 300);
     expect(g.held()).toMatchObject({ fire: false, blow: true });
     expect(fire).toEqual([true, false]);
+  });
+
+  it('a quick swipe that starts on Sal spins the glass instead of calling the fire', () => {
+    const { h, fire } = host(['spin', 'breath']);
+    const g = new Gestures(h);
+    g.down(1, 100, 50, 0);
+    for (let i = 1; i <= 8; i++) g.move(1, 100 + i * 15, 50, i * 16);
+    g.up(1, 220, 50, 140);
+    expect(fire).toEqual([true, false]);
+    expect(g.held().fire).toBe(false);
+    expect(g.takeFlick()).toBeGreaterThan(40);
   });
 
   it('a single takeFlick never exceeds one tick of impulse', () => {

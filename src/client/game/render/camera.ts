@@ -26,8 +26,8 @@ export function shotFor(aspect: number): Shot {
       yaw: THREE.MathUtils.degToRad(28),
       pitch: THREE.MathUtils.degToRad(23),
       fov: 40,
-      at: new THREE.Vector2(0.0, 0.36),
-      box: new THREE.Vector2(0.84, 0.34),
+      at: new THREE.Vector2(-0.12, 0.38),
+      box: new THREE.Vector2(0.74, 0.32),
     };
   }
   if (aspect < 1.25) {

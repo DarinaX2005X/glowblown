@@ -67,30 +67,39 @@ export function brickTexture(seed = 11): THREE.CanvasTexture {
 
 /** Refractory brick face of the furnace: pale, scorched dark around the mouth, white-hot at the lip. */
 export function furnaceFaceTexture(): THREE.CanvasTexture {
+  // a cast refractory face in a steel ring: pale and cracked far out, heat-blackened toward the
+  // mouth, with a thin rust-red ring where the steel meets the hot face
   const [c, g] = canvas(512, 512);
   const r = rng(5);
-  g.fillStyle = '#3a3029';
+  g.fillStyle = '#5a5048';
   g.fillRect(0, 0, 512, 512);
-  const bw = 96;
-  const bh = 44;
-  for (let row = 0; row < 13; row++) {
-    const off = row % 2 ? bw / 2 : 0;
-    for (let col = -1; col < 7; col++) {
-      const x = col * bw + off;
-      const y = row * bh;
-      g.fillStyle = `hsl(${28 + r() * 10}, ${14 + r() * 10}%, ${44 + r() * 14}%)`;
-      g.fillRect(x + 3, y + 3, bw - 6, bh - 6);
-      for (let k = 0; k < 30; k++) {
-        g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,240,220'},${r() * 0.12})`;
-        g.fillRect(x + 3 + r() * (bw - 8), y + 3 + r() * (bh - 8), 1 + r() * 3, 1 + r() * 3);
-      }
-    }
+  for (let k = 0; k < 2200; k++) {
+    g.fillStyle = `rgba(${r() < 0.5 ? '0,0,0' : '255,240,220'},${r() * 0.1})`;
+    const s = 1 + r() * 4;
+    g.fillRect(r() * 512, r() * 512, s, s);
   }
-  const grd = g.createRadialGradient(256, 256, 70, 256, 256, 256);
-  grd.addColorStop(0, 'rgba(255,210,150,0.55)');
-  grd.addColorStop(0.3, 'rgba(40,14,6,0.8)');
-  grd.addColorStop(0.62, 'rgba(14,8,5,0.35)');
-  grd.addColorStop(1, 'rgba(0,0,0,0.45)');
+  g.strokeStyle = 'rgba(20,12,8,0.5)';
+  for (let k = 0; k < 22; k++) {
+    const a = r() * Math.PI * 2;
+    let x = 256 + Math.cos(a) * 120;
+    let y = 256 + Math.sin(a) * 120;
+    g.lineWidth = 0.8 + r();
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let s = 0; s < 6; s++) {
+      x += Math.cos(a + (r() - 0.5)) * 20;
+      y += Math.sin(a + (r() - 0.5)) * 20;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  const grd = g.createRadialGradient(256, 256, 90, 256, 256, 256);
+  grd.addColorStop(0, 'rgba(10,4,2,0.92)');
+  grd.addColorStop(0.35, 'rgba(30,12,6,0.6)');
+  grd.addColorStop(0.75, 'rgba(0,0,0,0.0)');
+  grd.addColorStop(0.93, 'rgba(0,0,0,0.0)');
+  grd.addColorStop(0.97, 'rgba(120,40,20,0.55)');
+  grd.addColorStop(1, 'rgba(20,16,14,0.9)');
   g.fillStyle = grd;
   g.fillRect(0, 0, 512, 512);
   return tex(c);

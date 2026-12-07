@@ -7,6 +7,7 @@ import '../index.css';
 import '@kit/tokens.css';
 import '@kit/base.css';
 import '@kit/components.css';
+import '@kit/scene.css';
 import './hud/hud.css';
 
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -19,6 +20,7 @@ import { api, isError } from '../lib/api';
 import { withConsent } from '../lib/userAction';
 import { apprenticeDone, clearLive, loadLive, markApprenticeDone, seenTechniques } from './input/persist';
 import { Hud } from './hud/Hud';
+import { Poster } from './hud/Poster';
 import { Result, type Sent } from './hud/Result';
 import { Workshop as WorkshopLoop, type FastEls, type HudSnap, type Mode } from './loop';
 
@@ -68,6 +70,12 @@ function Workshop() {
         return;
       }
       setInit(r);
+      // what to blow first is known before three.js arrives: the poster shows its order meanwhile
+      const live = loadLive(r.day);
+      const newcomer = !live && !r.me.best && r.me.playedDays === 0 && !apprenticeDone();
+      const apprentice = newcomer ? tryApprentice(r) : null;
+      const first: { order: Order; mode: Mode } = apprentice ? { order: apprentice, mode: 'apprentice' } : { order: r.order, mode: 'order' };
+      setOrder(first.order);
       if (!canvas.current || !layer.current) return;
       const loop = new WorkshopLoop(canvas.current, layer.current, {
         onSnap: (s) => setSnap(s),
@@ -88,16 +96,8 @@ function Workshop() {
       if (location.hostname === 'localhost') (window as unknown as { wk?: WorkshopLoop }).wk = loop;
       await loop.init();
       if (!alive) return;
-      const live = loadLive(r.day);
-      if (live) {
-        setOrder(r.order);
-        loop.start(r.order, 'order', live);
-        return;
-      }
-      const newcomer = !r.me.best && r.me.playedDays === 0 && !apprenticeDone();
-      const first = newcomer ? tryApprentice(r) : null;
-      if (first) begin(first, 'apprentice');
-      else begin(r.order, 'order');
+      if (live) loop.start(r.order, 'order', live);
+      else begin(first.order, first.mode);
     };
     void boot().catch((e: unknown) => {
       console.error('[workshop]', e);
@@ -148,6 +148,15 @@ function Workshop() {
     [init]
   );
 
+  // the painted poster gives way to the live workshop once its first frame is out
+  const [posterGone, setPosterGone] = useState(false);
+  const running = snap !== null;
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setTimeout(() => setPosterGone(true), 700);
+    return () => window.clearTimeout(t);
+  }, [running]);
+
   const resultOpen = shown !== null && snap?.stage === 'done';
 
   return (
@@ -171,6 +180,7 @@ function Workshop() {
           onComment={social('comment')}
         />
       )}
+      {!posterGone && order && !failure && <Poster order={order} leaving={running} />}
       {!snap && !failure && (
         <p className="t-label q2 wk-wait" aria-live="polite">
           Lighting the furnace

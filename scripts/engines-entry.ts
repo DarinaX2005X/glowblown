@@ -27,7 +27,7 @@ export function runProbe() {
     const order = generateOrder(day);
     sim[day] = `${order.shape}:${replay(order, order.master).hash}`;
   }
-  const ev: number[] = [0, FIELD_INDEX.furnace, 1, 0, FIELD_INDEX.roll, 1];
+  const ev: number[] = [0, FIELD_INDEX.fire, 1, 0, FIELD_INDEX.roll, 1];
   for (let t = 1; ev.length < MAX_EVENTS * 3 && t < MAX_TICKS; t += 4) {
     if (t % 32 === 1) ev.push(t, FIELD_INDEX.flick, 40);
     else ev.push(t, FIELD_INDEX.jacks, t % 8 === 1 ? -1 : (t * 7) % 600);

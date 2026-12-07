@@ -47,6 +47,9 @@ export type HudSnap = {
   desktop: boolean;
 };
 
+/** Anything stepped in lockstep with the player's session (a ghost replay). */
+export type Companion = { step(): void; done(): boolean };
+
 /** HUD elements that change every frame: written directly, never through React. */
 export type FastEls = { mouth?: HTMLElement | null; gauge?: HTMLElement | null; drawing?: HTMLElement | null };
 
@@ -87,6 +90,7 @@ export class Workshop {
   private fast: FastEls = {};
   private frameNo = 0;
   private renderFailed = false;
+  private companion: Companion | null = null;
   private desktop = false;
   private detachResize: (() => void) | null = null;
 
@@ -160,6 +164,7 @@ export class Workshop {
     this.stage = 'play';
     this.ended = false;
     this.armed = false;
+    this.companion = null;
     this.acc = 0;
     this.wallT = 0;
     this.fillMark = 0;
@@ -183,6 +188,14 @@ export class Workshop {
   finish(): void {
     if (this.stage !== 'play' || !this.armed || !this.session || this.ended) return;
     this.input?.requestFinish();
+  }
+
+  /**
+   * A recorded attempt that plays tick for tick beside the player's (the rival in a Challenge,
+   * the master's piece): sim's createGhost(). It starts with the player's clock. Cleared on start().
+   */
+  setCompanion(ghost: Companion | null): void {
+    this.companion = ghost;
   }
 
   get current(): { session: Session | null; order: Order | null; mode: Mode; stage: Stage } {
@@ -267,6 +280,7 @@ export class Workshop {
         const fire = sal ? sal.flaming : it.fire;
         applyIntents(session, { ...it, fire }, input.takeFlick(), this.enabled);
         session.step();
+        if (this.companion && !this.companion.done()) this.companion.step();
         this.acc -= TICK_MS;
         steps++;
         if (this.mode === 'order' && session.state.tick % SAVE_EVERY === 0) saveLive(session, false);

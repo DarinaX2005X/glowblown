@@ -4,6 +4,7 @@
 // glass, the order's ghost, Sal's place on the bench and what happens to the piece at the end.
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { GLASS_INFO, type LiveFit, type Order, type Outcome, type SimView } from '../../shared/sim';
 import { TIER_SETTINGS, type Tier } from './quality';
 import { Caustic } from './render/caustic';
@@ -54,7 +55,7 @@ export type Scene = {
 };
 
 /** The gaffer's hands: the pipe tilts about this point, far back along it. */
-const PIVOT_X = -30;
+const PIVOT_X = -4;
 const COOL_S = 1.8;
 /** Hot glass is the brightest thing in the room, brighter than the furnace mouth behind it. */
 const GLOW_GAIN = 1.7;
@@ -66,9 +67,9 @@ const GLOW_GAIN = 1.7;
  * glows above and behind him; the window is cut by the top-left corner.
  */
 const PLACE = {
-  tall: { salA: 0.2, salA0: 5, salB: -38, salScale: 0.8, mouthA: 18, mouthB: 165, mouthY: 2, winA: 22, winY: 8 },
-  square: { salA: 1.0, salA0: 9, salB: -6, salScale: 0.85, mouthA: 30, mouthB: 165, mouthY: 2, winA: 28, winY: 2 },
-  wide: { salA: 1.0, salA0: 13, salB: 0, salScale: 0.85, mouthA: 40, mouthB: 165, mouthY: 0, winA: 34, winY: -2 },
+  tall: { salA: 0.85, salA0: 4, salB: -10, salScale: 0.8, mouthA: 12, mouthB: 80, mouthY: -6, winA: 18, winY: 16 },
+  square: { salA: 1.0, salA0: 12, salB: -2, salScale: 0.85, mouthA: 20, mouthB: 80, mouthY: -7, winA: 26, winY: 14 },
+  wide: { salA: 1.0, salA0: 18, salB: 6, salScale: 0.85, mouthA: 26, mouthB: 80, mouthY: -8, winA: 30, winY: 14 },
 };
 
 type EndState = {
@@ -104,6 +105,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.dpr));
 
   const scene = new THREE.Scene();
+  // matrices are updated once per frame by hand (render() below), not on every pass
+  scene.matrixWorldAutoUpdate = false;
   scene.fog = new THREE.Fog(new THREE.Color('#16100e').convertSRGBToLinear(), 220, 700);
   const camera = new THREE.PerspectiveCamera(34, 1, 1, 2000);
 
@@ -155,13 +158,14 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   collarBody.rotation.z = Math.PI / 2;
   collar.add(collarBody);
   const notchMat = new THREE.MeshStandardMaterial({ color: 0xd8c89a, roughness: 0.35, metalness: 0.7 });
+  const notchGeos: THREE.BufferGeometry[] = [];
   for (let k = 0; k < 6; k++) {
     const a = (k / 6) * Math.PI * 2;
-    const n = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.4, 0.6), notchMat);
-    n.position.set(0, Math.cos(a) * 1.7, Math.sin(a) * 1.7);
-    n.rotation.x = a;
-    collar.add(n);
+    const g = new THREE.BoxGeometry(3.5, 0.4, 0.6);
+    g.applyMatrix4(new THREE.Matrix4().makeRotationX(a).setPosition(0, Math.cos(a) * 1.7, Math.sin(a) * 1.7));
+    notchGeos.push(g);
   }
+  collar.add(new THREE.Mesh(mergeGeometries(notchGeos), notchMat));
   collar.position.x = -22;
   pipeGroup.add(collar);
   // jacks: two rounded steel blades that close on the glass where the finger holds
@@ -206,6 +210,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   // ---------------------------------------------------------------- state
   const frame = createFrame();
   let target: Target | null = null;
+  /** The order needs tilting (necks, icicles): the piece hangs below the pipe. */
+  let hanging = false;
   let shot: Shot = shotFor(1);
   const camSpring = new Spring3(0.8);
   const camGoal = new THREE.Vector3();
@@ -292,7 +298,10 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     const at = (a: number, b: number, y: number) => c.clone().addScaledVector(SR, a).addScaledVector(SB, b).setY(y);
     const tall = aspect < 0.8;
     const wide = aspect >= 1.25;
-    const tableY = -(Math.max(R, 4) + 5);
+    // on days the piece is drawn down by gravity the pipe tips steeply: the marver sits lower so
+    // the hanging neck clears it
+    const hangs = hanging ? Math.max(0, (target ? target.length : L) * 0.95 - 4) : 0;
+    const tableY = -(Math.max(R + 5, hangs + 3, 9));
     const P = tall ? PLACE.tall : wide ? PLACE.wide : PLACE.square;
     const seat = at(R * P.salA + P.salA0, P.salB, tableY + 4);
     const mouth = at(R + P.mouthA, P.mouthB, P.mouthY);
@@ -331,6 +340,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   function bakeEnv(): void {
     const cubeCam = new THREE.CubeCamera(1, 1500, envRT);
     cubeCam.position.set(6, 0, 0);
+    scene.updateMatrixWorld();
+    cubeCam.updateMatrixWorld(true);
     const hidden = [tiltPivot, fx.embers, fx.sparks, fx.shards, caustic.group, sillPiece];
     const was = hidden.map((o) => o.visible);
     hidden.forEach((o) => (o.visible = false));
@@ -396,6 +407,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
 
   function reset(o: Order): void {
     target = readTarget(o);
+    hanging = (o.techniques ?? []).includes('tilt') || ['longneck', 'icicle', 'teardrop'].includes(o.shape);
     ghost.setTarget(target.z, target.r, target.n);
     ghost.setAlpha(1, 0);
     applyLook(o);
@@ -536,9 +548,10 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
 
   // ---------------------------------------------------------------- the walk to the windowsill
   function sillShot(aspect: number): Shot {
+    // the result panel covers the bottom half on a phone and the right ~40 % on a wide screen
     if (aspect < 0.8)
-      return { yaw: shot.yaw, pitch: THREE.MathUtils.degToRad(9), fov: 38, at: new THREE.Vector2(0, 0.36), box: new THREE.Vector2(0.55, 0.3) };
-    return { yaw: shot.yaw, pitch: THREE.MathUtils.degToRad(8), fov: 32, at: new THREE.Vector2(-0.34, 0.06), box: new THREE.Vector2(0.3, 0.46) };
+      return { yaw: shot.yaw, pitch: THREE.MathUtils.degToRad(10), fov: 38, at: new THREE.Vector2(0, 0.42), box: new THREE.Vector2(0.42, 0.22) };
+    return { yaw: shot.yaw, pitch: THREE.MathUtils.degToRad(9), fov: 32, at: new THREE.Vector2(-0.3, 0.04), box: new THREE.Vector2(0.2, 0.32) };
   }
 
   /** Where the finished piece stands: upright on the sill, mouth up. */
@@ -699,6 +712,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
 
     updateEnd(dt);
     updateSill(dt);
+    // one matrix update for the whole frame (things placed after this follow a frame later)
+    scene.updateMatrixWorld();
 
     // the order's vessel lights where the glass reached its wall
     ghost.updateCenter();
@@ -785,14 +800,16 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
 
     // passes
     const glassVisible = glass.group.visible && (glass.group.parent !== spin || tiltPivot.visible);
+    // the glass and ghost passes draw their own meshes directly instead of walking the scene
+    // again (the walk is most of the CPU cost of a pass)
     pipeline.renderScene(scene, camera, () => {
       if (glassVisible) {
         camera.layers.set(LAYER_GLASS);
-        renderer.render(scene, camera);
+        renderer.render(glass.outer, camera);
       }
       if (ghost.group.visible && ghost.mesh.visible) {
         camera.layers.set(LAYER_OVER);
-        renderer.render(scene, camera);
+        renderer.render(ghost.group, camera);
       }
     });
     const cu = pipeline.composite.uniforms;
@@ -948,6 +965,22 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   resize();
   layout();
   void displayMeanT;
+  // compile every shader now, in parallel where the driver allows, instead of hitching on the
+  // first frames of play (and on the first crack or burst)
+  try {
+    camera.position.copy(camGoal);
+    camera.quaternion.copy(orientation(shot.yaw, shot.pitch));
+    camera.updateMatrixWorld(true);
+    const was = [fx.shards.visible, fx.puddle.visible, caustic.group.visible];
+    fx.shards.visible = fx.puddle.visible = caustic.group.visible = true;
+    for (const l of [LAYER_GLASS, LAYER_OVER, 0]) camera.layers.enable(l);
+    void renderer.compileAsync(scene, camera).finally(() => {
+      camera.layers.set(0);
+      [fx.shards.visible, fx.puddle.visible, caustic.group.visible] = was as [boolean, boolean, boolean];
+    });
+  } catch {
+    /* compile on first use */
+  }
 
   // internals for the render lab and screenshot scripts (not part of the contract)
   const debug = { camera, scene, ws, glass, ghost, fx, pipeline, salMount, tiltPivot, layout };

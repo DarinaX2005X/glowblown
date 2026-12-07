@@ -188,6 +188,8 @@ export class SalRig implements Sal {
   private reacts: { kind: string; t: number; dur: number; n: number }[] = [];
   private gesture: SalGesture | THREE.Vector3 | null = null;
   private gestureT = 0;
+  /** The paw that shows techniques: the one on the glass side, so it reaches out unhidden. */
+  private gestureSide: 1 | -1 = -1;
   private idleAct: { kind: 'glance' | 'tilt' | 'swish' | 'shift'; t: number; dur: number; sign: number } | null = null;
   private nextIdle = 3;
   private fireState: 'off' | 'inhale' | 'flame' | 'puff' | 'sputter' | 'celebrate' = 'off';
@@ -201,6 +203,9 @@ export class SalRig implements Sal {
   private prevR = 0;
   private growRate = 0;
   private sagHold = 0;
+  /** How far the snout is inside the safety margin around the glass (cm); Sal leans back by it. */
+  private crowd = new Spring(0, 6);
+  private crowdNow = 0;
   private lastFire = -99;
   private nextHint = 0;
 
@@ -235,7 +240,7 @@ export class SalRig implements Sal {
     this.body.name = 'sal';
     this.body.add(this.rig);
     // face the glass (mount -x), turned a little to the camera (+z) so both eyes read
-    this.rig.rotation.y = Math.atan2(-0.86, 0.5);
+    this.rig.rotation.y = Math.atan2(-0.55, 0.84);
     ctx.mount.add(this.body);
 
     // rest pose to lay out the rings along the body
@@ -359,7 +364,7 @@ export class SalRig implements Sal {
     this.rig.add(this.root);
 
     // fire lives in the mount space
-    const max = typeof ctx.fireLight.userData.max === 'number' ? (ctx.fireLight.userData.max as number) : 240;
+    const max = typeof ctx.fireLight.userData.max === 'number' ? (ctx.fireLight.userData.max as number) : 170;
     this.fire = new Fire(ctx.fireLight, max);
     this.fire.rate = D.rate;
     ctx.mount.add(this.fire.group);
@@ -374,7 +379,7 @@ export class SalRig implements Sal {
   // ------------------------------------------------------------------ public API
 
   get flaming(): boolean {
-    return (this.fireState === 'flame' || this.fireState === 'puff') && this.fire.reach > 0.08;
+    return (this.fireState === 'flame' || this.fireState === 'puff') && this.fire.reach > 0.05;
   }
 
   get fireLevel(): number {
@@ -468,6 +473,7 @@ export class SalRig implements Sal {
         this.endFire();
         this.pendingOutcome = null;
         if (this.mood !== 'sad') workshopAudio.sal('startled', 0.75);
+        add('lunge', 0.8);
         add('startle', 1.2);
         add('lookdown', 4);
         this.mood = 'sad';
@@ -551,7 +557,7 @@ export class SalRig implements Sal {
     switch (this.fireState) {
       case 'inhale':
         if (!this.fireHeld && !this.puffing) this.fireState = 'off';
-        else if (this.fireT > 0.16) {
+        else if (this.fireT > 0.12) {
           this.fireState = this.puffing ? 'puff' : 'flame';
           this.fireT = 0;
         }
@@ -621,6 +627,17 @@ export class SalRig implements Sal {
     let spotWave = -1;
     let throb = 0;
     const paws: [THREE.Vector3 | null, THREE.Vector3 | null] = [null, null];
+
+    // never put the face into the glass, whatever the bench placement: lean back by the overlap
+    const crowd = this.crowd.step(this.crowdNow, dt);
+    if (crowd > 0.01) {
+      const gx = this.gB.x - this.S.x;
+      const gz = this.gB.z - this.S.z;
+      const gl = Math.hypot(gx, gz) || 1;
+      leanX -= (crowd * 0.8 * gx) / gl;
+      leanZ -= (crowd * 0.8 * gz) / gl;
+      neck -= crowd * 0.3;
+    }
 
     // the glass itself: lean after a sag, watch it closely when hot
     const sag = clamp01(glass.sag);
@@ -709,6 +726,15 @@ export class SalRig implements Sal {
           if (k < 0.5) jaw = Math.max(jaw, 0.35);
           break;
         }
+        case 'lunge':
+          // both paws thrown out after the falling drop: too far, too late
+          leanZ += 3.2 * env;
+          neck += 0.8 * env;
+          if (k < 0.7) {
+            paws[0] = this.pawA.copy(this.gB).add(this.tmp.set(1.2, -3 - k * 8, 0));
+            paws[1] = this.pawB.copy(this.gB).add(this.tmp.set(-1.2, -3 - k * 8, 0));
+          }
+          break;
         case 'lookdown':
           if (age > 0.9) {
             lookAt = this.lookAux.copy(this.gB);
@@ -760,14 +786,14 @@ export class SalRig implements Sal {
     // onboarding gestures
     if (this.gesture) {
       const g = this.gestureFrame(this.gesture, this.gestureT, lookAt);
-      paws[0] = g.paw;
+      paws[this.gestureSide === 1 ? 0 : 1] = g.paw;
       if (g.look) lookAt = g.look;
       pouch = Math.max(pouch, g.pouch);
       toes = g.toes;
       roll += g.roll;
       pitchOff += g.pitch;
       spotWave = g.wave;
-      if (g.paw) leanX -= 0.5;
+      if (g.paw) leanX -= 0.5 * this.gestureSide;
     }
 
     // fire on demand
@@ -783,7 +809,7 @@ export class SalRig implements Sal {
       case 'flame':
       case 'puff':
         inhale = Math.max(-0.35, 0.8 - this.fireT * 0.5);
-        jaw = 0.95;
+        jaw = 0.62;
         lid = Math.max(lid, 0.22);
         lookAt = this.gB;
         leanZ += 0.6;
@@ -870,6 +896,13 @@ export class SalRig implements Sal {
     // ---------------- skeleton, head, tail, skin, legs
     this.pose(br, false);
     this.posHead(dt, lookAt, rm);
+    {
+      const margin = this.glassR + 3.5;
+      const d = this.ctrl[0]!.distanceTo(this.gB);
+      // accumulate: if leaning back by the current amount is not enough, ask for more next frame
+      this.crowdNow = Math.max(0, Math.min(6, this.crowdNow + (margin - d) * 0.5 * Math.min(1, dt * 10)));
+      if (d > margin + 1) this.crowdNow = Math.max(0, this.crowdNow - dt * 2);
+    }
     this.stepTail(dt, t, rm);
     this.layoutTail();
     this.buildSkin(br);
@@ -898,9 +931,10 @@ export class SalRig implements Sal {
       this.fireState === 'sputter' && this.fireT > 0.12 && this.fireT < 0.5,
       this.ctx.camera
     );
-    const mg = Math.max(this.fire.level * 3.2, this.fireState === 'inhale' ? 0.8 : 0);
-    this.mouthMat.color.setRGB(0.16 + mg, 0.025 + mg * 0.32, 0.02 + mg * 0.08);
-    this.skin.uBellyGlow.value = 0.05 + this.fire.level * 0.12 + (this.mood === 'sad' ? -0.04 : 0);
+    // the mouth glows deep red inside, the flame itself carries the brightness
+    const mg = Math.max(this.fire.level * 1.1, this.fireState === 'inhale' ? 0.5 : 0);
+    this.mouthMat.color.setRGB(0.16 + mg, 0.025 + mg * 0.2, 0.02 + mg * 0.04);
+    this.skin.uBellyGlow.value = 0.05 + this.fire.level * 0.05 + (this.mood === 'sad' ? -0.04 : 0);
 
     this.body.updateMatrixWorld(true);
   }
@@ -975,7 +1009,8 @@ export class SalRig implements Sal {
     const gd = this.tmp.set(this.gB.x - S.x, 0, this.gB.z - S.z);
     if (gd.lengthSq() < 1e-4) gd.set(0, 0, 1);
     gd.normalize();
-    const left = this.tmp2.set(1, 0, 0);
+    this.gestureSide = this.gB.x < 0 ? -1 : 1;
+    const left = this.tmp2.set(this.gestureSide, 0, 0);
     const paw = new THREE.Vector3();
     const ease = (x: number) => x * x * (3 - 2 * x);
     const lerpPath = (keys: Array<[number, THREE.Vector3]>, p: number) => {
@@ -998,8 +1033,9 @@ export class SalRig implements Sal {
       case 'spin': {
         // reach toward the pipe and stroke down across it, like turning a globe
         const p = (g % 1.5) / 1.5;
-        const A = at(4.6, 3.0, 0.4);
-        const B = at(5.6, -0.6, 0.0);
+        // the stroke runs under the jaw so the head never hides it
+        const A = at(4.4, 0.6, 1.2);
+        const B = at(5.4, -2.8, 0.9);
         out.look = this.gB;
         out.paw = lerpPath(
           [
@@ -1021,7 +1057,7 @@ export class SalRig implements Sal {
         const bz = this.lookAux.copy(this.camB).lerp(S, 0.55);
         bz.y -= 14;
         out.look = p < 0.4 ? this.camB : bz;
-        const rest = this.footRest(this.legs[0]!, new THREE.Vector3());
+        const rest = this.footRest(this.legs[this.gestureSide === 1 ? 0 : 1]!, new THREE.Vector3());
         const lift = Math.max(Math.sin(Math.PI * clamp01((p - 0.62) / 0.14)), Math.sin(Math.PI * clamp01((p - 0.8) / 0.14)));
         out.paw = rest.addScaledVector(gd, 0.6).add(new THREE.Vector3(0, 1.4 * lift, 0));
         break;
@@ -1030,8 +1066,9 @@ export class SalRig implements Sal {
         // look at the player and tap the chest: the spots run hot from head to tail
         const p = (g % 1.7) / 1.7;
         out.look = this.camB;
-        const chest = at(1.9, -0.6, 0.9);
-        const lifted = at(2.2, 1.2, 1.6);
+        // own chest: in front of the shoulders, not toward the glass
+        const chest = new THREE.Vector3().copy(S).add(new THREE.Vector3(this.gestureSide * 0.9, -0.5, 2.3));
+        const lifted = new THREE.Vector3().copy(S).add(new THREE.Vector3(this.gestureSide * 2.0, 1.4, 2.8));
         out.paw = lerpPath(
           [
             [0, lifted],
@@ -1072,7 +1109,7 @@ export class SalRig implements Sal {
       case 'marver': {
         // rolls the paw on the steel
         const p = (g % 1.1) / 1.1;
-        const rest = this.footRest(this.legs[0]!, new THREE.Vector3());
+        const rest = this.footRest(this.legs[this.gestureSide === 1 ? 0 : 1]!, new THREE.Vector3());
         out.paw = rest.addScaledVector(gd, 1.2 * Math.sin(p * Math.PI * 2)).add(new THREE.Vector3(0, 0.25, 0));
         out.look = rest;
         break;
@@ -1343,7 +1380,7 @@ export class SalRig implements Sal {
       this.m4.lookAt(this.tmp3.set(0, 0, 0), leg.footDir, Y);
       leg.foot.quaternion.setFromRotationMatrix(this.m4);
       leg.foot.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(Y, Math.PI));
-      const spread = (leg.front && s === 1 ? this.sp.toes.x : 1) * (leg.front ? 0.55 : 0.5);
+      const spread = (leg.front && s === this.gestureSide ? this.sp.toes.x : 1) * (leg.front ? 0.55 : 0.5);
       const nt = leg.toes.length;
       for (let k = 0; k < nt; k++) {
         const a = (k / (nt - 1) - 0.5) * 2 * spread * (leg.front ? 1.25 : 1.5);

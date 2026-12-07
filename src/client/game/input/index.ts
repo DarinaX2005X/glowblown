@@ -32,7 +32,7 @@ export class Input {
   constructor(private host: InputHost) {
     const world = host.world;
     this.gestures = new Gestures({
-      zoneAt: (x, y) => world.zoneAt(x, y),
+      zoneAt: (x, y) => world.zoneAt(x, y, host.enabled().has('marver')),
       axialMm: (x, y) => world.axialMm(x, y),
       enabled: () => host.enabled(),
       span: () => Math.min(world.width, world.height),
@@ -71,15 +71,15 @@ export class Input {
       layer.setPointerCapture?.(e.pointerId);
       this.host.onFirstGesture();
       const r = rect();
-      this.gestures.down(e.pointerId, e.clientX - r.left, e.clientY - r.top, e.timeStamp);
+      this.gestures.down(e.pointerId, e.clientX - r.left, e.clientY - r.top, performance.now());
     };
     const move = (e: PointerEvent) => {
       const r = rect();
-      this.gestures.move(e.pointerId, e.clientX - r.left, e.clientY - r.top, e.timeStamp);
+      this.gestures.move(e.pointerId, e.clientX - r.left, e.clientY - r.top, performance.now());
     };
     const up = (e: PointerEvent) => {
       const r = rect();
-      this.gestures.up(e.pointerId, e.clientX - r.left, e.clientY - r.top, e.timeStamp);
+      this.gestures.up(e.pointerId, e.clientX - r.left, e.clientY - r.top, performance.now());
     };
     const cancel = (e: PointerEvent) => this.gestures.cancel(e.pointerId);
     const wheel = (e: WheelEvent) => {
@@ -89,8 +89,8 @@ export class Input {
       // a wheel notch turns the pipe a little, like rolling it on the rails
       const px = Math.max(-120, Math.min(120, -e.deltaY * 0.6));
       const r = rect();
-      this.gestures.down(-1, r.width / 2, r.height / 3, e.timeStamp);
-      this.gestures.move(-1, r.width / 2 + px, r.height / 3, e.timeStamp + 16);
+      this.gestures.down(-1, r.width / 2, r.height / 3, performance.now());
+      this.gestures.move(-1, r.width / 2 + px, r.height / 3, performance.now() + 16);
       this.gestures.cancel(-1);
     };
     const menu = (e: Event) => e.preventDefault();

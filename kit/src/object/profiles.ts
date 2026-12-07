@@ -19,7 +19,7 @@ export const FORM_NAMES: Record<FormKey, string> = {
   tumbler: 'Tumbler',
 };
 
-export type GlassKey = 'clear' | 'cobalt' | 'amber' | 'ruby' | 'smoke' | 'sea';
+export type GlassKey = 'clear' | 'cobalt' | 'amber' | 'ruby' | 'smoke' | 'sea' | 'opal' | 'hard';
 export const GLASS: Record<GlassKey, { name: string; tint: string; deep: string; body: number }> = {
   clear: { name: 'Clear', tint: '#cdeee2', deep: '#5fa892', body: 0.06 },
   sea: { name: 'Sea green', tint: '#7fd8b8', deep: '#2f7d68', body: 0.18 },
@@ -27,6 +27,8 @@ export const GLASS: Record<GlassKey, { name: string; tint: string; deep: string;
   amber: { name: 'Amber', tint: '#f2a646', deep: '#9a4f0e', body: 0.3 },
   ruby: { name: 'Ruby', tint: '#ff5d78', deep: '#9c1230', body: 0.32 },
   smoke: { name: 'Smoke', tint: '#aeb4bf', deep: '#4b505a', body: 0.26 },
+  opal: { name: 'Opal', tint: '#eef1f6', deep: '#9aa6bd', body: 0.62 },
+  hard: { name: 'Hard', tint: '#d6e9f0', deep: '#6f93a6', body: 0.1 },
 };
 
 const N = 64;

@@ -144,10 +144,18 @@ export class Fire {
     this.tongueMat = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 }, uLevel: { value: 0 } },
       vertexShader: /* glsl */ `
+        uniform float uTime;
         varying vec2 vUv; varying vec3 vN; varying vec3 vV;
         void main(){
           vUv = uv;
-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          // the stream wavers and swells: a bulge mid-way, a lick that travels along it
+          float y = uv.y;
+          vec3 p = position;
+          float swell = 1.0 + 0.35 * sin(3.14159 * y) + 0.18 * sin(y * 9.0 - uTime * 23.0);
+          p.xz *= swell;
+          p.x += 0.22 * y * sin(uTime * 13.0 + y * 7.0);
+          p.z += 0.18 * y * sin(uTime * 17.0 + y * 5.0 + 1.3);
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
           vN = normalize(normalMatrix * normal);
           vV = normalize(-mv.xyz);
           gl_Position = projectionMatrix * mv;
@@ -163,11 +171,12 @@ export class Fire {
           float facing = abs(dot(normalize(vN), normalize(vV)));
           float core = pow(facing, 1.6);
           float a = core * (0.45 + 0.85 * n) * smoothstep(0.0, 0.06, y) * (1.0 - 0.55 * smoothstep(0.55, 1.0, y));
-          a *= smoothstep(0.2, 0.55, n + 0.35 - y * 0.25);
-          vec3 hot = vec3(4.2, 2.7, 1.2);
-          vec3 mid = vec3(3.0, 1.05, 0.22);
-          vec3 cool = vec3(1.4, 0.26, 0.05);
-          vec3 c = mix(hot, mid, smoothstep(0.05, 0.45, y + (1.0 - facing) * 0.4));
+          a *= smoothstep(0.28, 0.62, n + 0.3 - y * 0.3);
+          // a yellow core only right at the mouth, then orange licks going deep red at the edges
+          vec3 hot = vec3(3.0, 1.75, 0.45);
+          vec3 mid = vec3(2.4, 0.62, 0.08);
+          vec3 cool = vec3(1.1, 0.14, 0.02);
+          vec3 c = mix(hot, mid, smoothstep(0.0, 0.3, y + (1.0 - facing) * 0.5));
           c = mix(c, cool, smoothstep(0.5, 1.0, y + (1.0 - facing) * 0.3));
           gl_FragColor = vec4(c * a * uLevel, 1.0);
         }`,
@@ -230,14 +239,14 @@ export class Fire {
         const a = Math.random() * Math.PI * 2;
         const r = Math.random() * 0.25;
         this.tmp.copy(from).addScaledVector(this.side, Math.cos(a) * r).addScaledVector(this.up2, Math.sin(a) * r);
-        const spread = 0.13;
+        const spread = 0.2;
         this.tmp2
           .copy(this.dir)
           .addScaledVector(this.side, (Math.random() - 0.5) * spread * 2)
           .addScaledVector(this.up2, (Math.random() - 0.5) * spread * 2)
           .normalize()
           .multiplyScalar(speed * (0.8 + Math.random() * 0.4));
-        this.flames.spawn(this.tmp, this.tmp2, dist / speed + 0.25 + Math.random() * 0.35, 0.9 + Math.random() * 0.8);
+        this.flames.spawn(this.tmp, this.tmp2, dist / speed + 0.25 + Math.random() * 0.35, 0.8 + Math.random() * Math.random() * 2.2);
       }
     }
     if (smokeOn) {
@@ -276,11 +285,11 @@ export class Fire {
       }
     }
     this.flames.write((q, k, out, o) => {
-      // white-yellow core, orange, deep red, gone
-      const a = k < 0.3 ? k / 0.3 : 1;
-      const r = 4.2 - 1.6 * a - 1.6 * Math.max(0, k - 0.45);
-      const g = 2.7 - 1.7 * a - 0.85 * Math.max(0, k - 0.45) * 2;
-      const b = 1.2 - 1.0 * a;
+      // yellow at the mouth, orange, deep red, gone
+      const a = k < 0.25 ? k / 0.25 : 1;
+      const r = 3.0 - 0.7 * a - 1.4 * Math.max(0, k - 0.45);
+      const g = 1.7 - 1.15 * a - 0.5 * Math.max(0, k - 0.45);
+      const b = 0.42 - 0.38 * a;
       const fade = (1 - k) * (1 - k) * Math.min(1, q.age * 25) * (0.55 + 0.45 * this.level);
       out[o] = Math.max(0, r);
       out[o + 1] = Math.max(0, g);
@@ -337,7 +346,7 @@ export class Fire {
     const flick = 0.82 + 0.12 * Math.sin(this.time * 37) + 0.08 * Math.sin(this.time * 23 + 1.1);
     this.light.intensity = this.lightMax * L * flick;
     if (this.light.parent && this.group.parent) {
-      this.tmp.copy(to).addScaledVector(this.dir, -glassR * 1.15);
+      this.tmp.copy(to).addScaledVector(this.dir, -glassR * 1.02);
       this.group.parent.localToWorld(this.tmp);
       this.light.parent.worldToLocal(this.tmp);
       this.light.position.copy(this.tmp);

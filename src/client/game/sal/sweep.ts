@@ -141,7 +141,6 @@ export class Sweep {
     }
     const pos = this.pos;
     const nrm = this.nrm;
-    const tmp = this.tmp;
     for (let i = 0; i < this.rings; i++) {
       const C = this.centers[i]!;
       const T = this.tangents[i]!;
@@ -154,18 +153,35 @@ export class Sweep {
       const wi = Math.max(1e-4, w[i]!);
       const ht = Math.max(1e-4, hTop[i]!);
       const hb = Math.max(1e-4, hBot[i]!);
+      // plain scalar math: this loop runs for every skin vertex every frame
+      const cx = C.x, cy = C.y, cz = C.z;
+      const sx = S.x, sy = S.y, sz = S.z;
+      const ux = U.x, uy = U.y, uz = U.z;
+      const tx = T.x * slope, ty = T.y * slope, tz = T.z * slope;
+      const iw = 1 / wi;
       for (let j = 0; j <= sides; j++) {
         const c = this.cosA[j]!;
         const sn = this.sinA[j]!;
         const h = sn > 0 ? ht : hb;
         const o = (i * (sides + 1) + j) * 3;
-        pos[o] = C.x + S.x * wi * c + U.x * h * sn;
-        pos[o + 1] = C.y + S.y * wi * c + U.y * h * sn;
-        pos[o + 2] = C.z + S.z * wi * c + U.z * h * sn;
-        tmp.set(0, 0, 0).addScaledVector(S, c / wi).addScaledVector(U, sn / h).normalize().addScaledVector(T, -slope).normalize();
-        nrm[o] = tmp.x;
-        nrm[o + 1] = tmp.y;
-        nrm[o + 2] = tmp.z;
+        const a = wi * c;
+        const b = h * sn;
+        pos[o] = cx + sx * a + ux * b;
+        pos[o + 1] = cy + sy * a + uy * b;
+        pos[o + 2] = cz + sz * a + uz * b;
+        const p = c * iw;
+        const q = sn / h;
+        let nx = sx * p + ux * q;
+        let ny = sy * p + uy * q;
+        let nz = sz * p + uz * q;
+        let l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+        nx = nx * l - tx;
+        ny = ny * l - ty;
+        nz = nz * l - tz;
+        l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+        nrm[o] = nx * l;
+        nrm[o + 1] = ny * l;
+        nrm[o + 2] = nz * l;
       }
     }
     (this.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;

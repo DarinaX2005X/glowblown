@@ -2,7 +2,7 @@
 // stage 03 takes this place: the same data, the kit's parts, one action that matters.
 
 import type { AttemptResponse, Me } from '../../../shared/api';
-import { conditionText, type Order, type ReplayResult } from '../../../shared/sim';
+import { conditionText, TICK_HZ, type Order, type ReplayResult } from '../../../shared/sim';
 import { drawingSvg } from './kit';
 import { orderProfile, quantDraw } from './readout';
 
@@ -23,6 +23,11 @@ type Props = {
   onResend(): void;
   onChallenge(e: React.MouseEvent): void;
   onComment(e: React.MouseEvent): void;
+};
+
+const clock = (ticks: number) => {
+  const s = Math.round(ticks / TICK_HZ);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
 const TITLE: Record<ReplayResult['outcome'], string> = {
@@ -86,10 +91,14 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
       {!apprentice && (
         <dl className="wk-facts">
           <div>
-            <dt>Master's piece</dt>
-            <dd className="num">{Math.round(order.par.matchPm / 10)}%</dd>
+            <dt>Your time</dt>
+            <dd className="num">{clock(res.timeTicks)}</dd>
           </div>
-          {ok && ok.percentile !== null && ok.players > 1 && (
+          <div>
+            <dt>The master's time</dt>
+            <dd className="num">{clock(order.par.timeTicks)}</dd>
+          </div>
+          {ok && ok.percentile !== null && ok.percentile > 0 && ok.players > 1 && (
             <div>
               <dt>Today</dt>
               <dd>better than {ok.percentile}% of {ok.players} glassblowers</dd>
@@ -123,7 +132,7 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
       <div className="wk-result__actions">
         {apprentice ? (
           <>
-            <button type="button" className="btn btn--hot btn--block" onClick={onToday}>
+            <button type="button" className="btn btn--hot btn--block" onClick={onToday} autoFocus>
               <span>Blow today's order</span>
             </button>
             <button type="button" className="btn btn--steel btn--block" onClick={onAgain}>
@@ -132,7 +141,7 @@ export function Result({ apprentice, order, local, sent, me, onAgain, onToday, o
           </>
         ) : (
           <>
-            <button type="button" className="btn btn--hot btn--block" onClick={onAgain}>
+            <button type="button" className="btn btn--hot btn--block" onClick={onAgain} autoFocus>
               <span>Blow again</span>
             </button>
             {social && (

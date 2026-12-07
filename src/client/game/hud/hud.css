@@ -66,6 +66,9 @@
 /* ---------- drawn gestures over the scene ---------- */
 .wk-hint { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; animation: wk-in var(--m-flow) var(--ease-flow) both; }
 .wk-hint .hint { position: relative; }
+/* a drawn line over the brightest thing in the frame keeps a soot edge, like the text does */
+.wk-hint .hint svg, .wk-mouth__press .hint svg { filter: drop-shadow(0 1px 1px rgb(5 3 2 / 0.9)) drop-shadow(0 2px 8px rgb(5 3 2 / 0.7)); }
+.wk-hint .hint .trail { stroke-width: 2; }
 .wk-hint--tilt .hint svg { transform: rotate(90deg); }
 /* the word goes below the glass, never over its glow */
 .wk-hint .wk-caption { position: absolute; top: calc(50% + var(--r, 40px) + var(--s-4)); white-space: nowrap; }
@@ -128,12 +131,21 @@
 .wk-result__social { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
 
 /* ---------- waiting and failure ---------- */
-.wk-wait { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: var(--s-4); margin: 0; padding: var(--s-5); text-align: center; }
+.wk-poster { position: absolute; inset: 0; z-index: 3; overflow: hidden; background: var(--c-field); container-type: size; pointer-events: none; transition: opacity var(--m-flow) var(--ease-flow); }
+.wk-poster.is-leaving { opacity: 0; }
+.wk-poster__stage { position: absolute; z-index: 2; top: 0; left: 50%; transform: translateX(-50%); }
+.wk-wait { position: absolute; inset: auto 0 0; z-index: 4; display: grid; justify-items: center; gap: var(--s-4); margin: 0; padding: var(--s-5) var(--s-5) max(var(--s-7), env(safe-area-inset-bottom)); text-align: center; text-shadow: 0 2px 18px rgb(5 3 2 / 0.8); }
+.wk-wait--failed { inset: 0; place-content: center; }
 
 /* ---------- wide screens: text on the left in the quiet wall, the work to the right ---------- */
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
   .wk-top { padding: var(--s-5) var(--s-6); }
-  .wk-intro { left: 7%; right: auto; top: 50%; bottom: auto; width: min(440px, 30%); transform: translateY(-50%); gap: var(--s-4); }
+  .wk-ticket { grid-template-columns: 48px auto; gap: var(--s-3); padding: var(--s-3) var(--s-4) var(--s-3) var(--s-3); }
+  .wk-ticket__drawing, .wk-ticket__drawing svg { width: 48px; height: 64px; }
+  .wk-ticket__side { min-width: 140px; gap: var(--s-3); }
+  .wk-marks i, .wk-marks svg { width: 20px; height: 20px; }
+  /* the dark floor at the lower left is the quiet place: the pipe crosses the wall above it */
+  .wk-intro { left: 6%; right: auto; bottom: 9%; width: min(460px, 32%); gap: var(--s-4); }
   .wk-intro__name { font: var(--t-display-xl); font-stretch: var(--wdth-display); letter-spacing: -0.01em; }
   .wk-result {
     left: auto; right: 0; top: 0; width: min(480px, 40%);

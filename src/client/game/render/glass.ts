@@ -77,7 +77,9 @@ float windowSeen(vec3 P, vec3 R) {
   float t = dot(uWinPos - P, n) / dn;
   if (t <= 0.0) return 0.0;
   vec3 Q = P + R * t - uWinPos;
-  vec2 q = vec2(dot(Q, uWinRight), dot(Q, uWinUp)) / uWinHalf;
+  // drawn larger than the real window: on a small curved piece the true reflection is a speck,
+  // and the barred window is the one thing that says "glass" at a glance
+  vec2 q = vec2(dot(Q, uWinRight), dot(Q, uWinUp)) / (uWinHalf * 1.9);
   float soft = 0.06;
   float inside = (1.0 - smoothstep(1.0 - soft, 1.0, abs(q.x))) * (1.0 - smoothstep(1.0 - soft, 1.0, abs(q.y)));
   // two columns and three rows of panes
@@ -188,7 +190,7 @@ void main() {
   float win = windowSeen(vWorld, R);
   float mouth = mouthSeen(vWorld, R);
   float specF = 0.08 + 0.92 * pow(1.0 - cosT, 3.0);
-  col += vec3(0.55, 0.72, 1.0) * win * (2.2 + 4.0 * specF) * (1.0 - 0.35 * hot);
+  col += vec3(0.55, 0.72, 1.0) * win * (0.9 + 1.1 * specF) * (1.0 - 0.15 * hot);
   col += vec3(1.0, 0.62, 0.3) * mouth * (1.6 + 3.0 * specF);
   // and one small hard highlight of the moonlit window that every glossy surface shows
   vec3 Lw = normalize(uWinPos - vWorld);
@@ -196,7 +198,7 @@ void main() {
   col += vec3(0.75, 0.88, 1.0) * hw * 6.0;
   // a thin bright rim at grazing angles keeps the form against the dark room
   float rim = pow(1.0 - cosT, 4.0);
-  col += (env * 1.2 + vec3(0.04, 0.06, 0.07)) * rim * (1.0 - 0.6 * hot);
+  col += (env * 0.8 + vec3(0.03, 0.045, 0.05)) * rim * (1.0 - 0.6 * hot);
   col += glowChroma(T) * glowIntensity(T) * rim * 0.35 * hot;
   // cold clear glass is greener and brighter where the path is long (the edge)
   col += vec3(0.02, 0.05, 0.04) * (1.0 - hot) * smoothstep(1.0, 4.0, path) * (1.0 - uOpal);
@@ -274,7 +276,9 @@ function makeGeometry(): THREE.BufferGeometry {
     for (let j = 0; j < SEG; j++) {
       const a = k * (SEG + 1) + j;
       const b = a + SEG + 1;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
+      // counter-clockwise seen from outside: the front faces are the outer surface, so the
+      // depth the glass writes is its near wall (the order's ghost inside it stays hidden)
+      idx.push(a, a + 1, b, b, a + 1, b + 1);
     }
   g.setIndex(idx);
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(10, 0, 0), 60);

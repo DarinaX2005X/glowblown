@@ -24,7 +24,7 @@ type Props = {
 };
 
 const CAPTION: Record<HintKind, [touch: string, desk: string]> = {
-  spin: ['Swipe across the glass to turn it', 'Drag across the glass or hold A and D'],
+  spin: ['Swipe across the glass to turn it', 'Drag across the glass or hold A or D'],
   blow: ['Hold here to blow', 'Hold here or hold Space to blow'],
   fire: ['Touch Sal to heat the glass', 'Hold Sal or hold F to heat the glass'],
   jacks: ['Hold a finger still on the glass to pinch', 'Hold the mouse still on the glass to pinch'],
@@ -124,7 +124,12 @@ export function Hud({ snap, order, seen, muted, onFinish, onMute, bind }: Props)
           style={{ left: snap.hint.x, top: snap.hint.y, ['--r' as string]: `${snap.hint.r}px` }}
           aria-hidden="true"
         >
-          <span dangerouslySetInnerHTML={{ __html: snap.hint.kind === 'spin' || snap.hint.kind === 'tilt' ? hintSwipe(snap.desktop ? 200 : 160) : hintPress() }} />
+          <span
+            dangerouslySetInnerHTML={{
+              // the swipe is drawn across the whole drop, so the gesture reads at the size it is done
+              __html: snap.hint.kind === 'spin' || snap.hint.kind === 'tilt' ? hintSwipe(Math.round(Math.min(220, Math.max(160, snap.hint.r * 2.6)))) : hintPress(),
+            }}
+          />
           {snap.hint.caption && <p className="t-note wk-caption">{CAPTION[snap.hint.kind][snap.desktop ? 1 : 0]}</p>}
         </div>
       )}

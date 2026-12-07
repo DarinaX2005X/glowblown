@@ -53,7 +53,7 @@ void main() {
   float dash = smoothstep(0.1, 0.16, abs(fract(a / 6.2831853 * 16.0) - 0.5));
   float reach = texture2D(uReach, vec2(vU, 0.5)).r;
   float rim = smoothstep(0.72, 0.96, 1.0 - c);
-  vec3 col = uLine * (rim * mix(0.12, 0.42, dash) + edge * 0.05);
+  vec3 col = uLine * (rim * dash * 0.4 + edge * 0.03);
   // a faint glass body: the window and the furnace caught on its surface
   vec3 R = reflect(-V, N);
   col += vec3(0.45, 0.6, 0.85) * windowSeen(vWorld, R) * 0.3;

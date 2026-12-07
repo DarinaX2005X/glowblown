@@ -128,8 +128,8 @@ export function skinUniforms(map: THREE.Texture): SkinUniforms {
     uSpotMap: { value: map },
     uSpotCol: { value: Array.from({ length: SPOT_COUNT }, () => new THREE.Vector3()) },
     uSpotAsh: { value: new Array<number>(SPOT_COUNT).fill(0) },
-    uRimWarm: { value: new THREE.Color(1.0, 0.34, 0.08).multiplyScalar(0.55) },
-    uRimCool: { value: new THREE.Color(0.45, 0.6, 1.0).multiplyScalar(0.3) },
+    uRimWarm: { value: new THREE.Color(1.0, 0.34, 0.08).multiplyScalar(0.9) },
+    uRimCool: { value: new THREE.Color(0.45, 0.6, 1.0).multiplyScalar(0.35) },
     uBellyGlow: { value: 0.06 },
   };
 }
@@ -137,12 +137,12 @@ export function skinUniforms(map: THREE.Texture): SkinUniforms {
 /** Wet charcoal skin. Every mesh that uses it needs an `aBody` (vec2) attribute. */
 export function skinMaterial(u: SkinUniforms): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#1d1715'),
-    roughness: 0.5,
+    color: new THREE.Color('#141010'),
+    roughness: 0.58,
     metalness: 0,
-    clearcoat: 0.6,
-    clearcoatRoughness: 0.32,
-    specularIntensity: 0.5,
+    clearcoat: 0.5,
+    clearcoatRoughness: 0.22,
+    specularIntensity: 0.35,
     // the room's baked environment is bright; full strength turns the black skin grey
     envMapIntensity: 0.28,
   });
@@ -178,7 +178,8 @@ uniform float uBellyGlow;`
   diffuseColor.rgb = mix(diffuseColor.rgb, spotAlbedo, m);
   totalEmissiveRadiance += uSpotCol[sid] * m;
   float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-  float fr = pow(1.0 - facing, 2.6);
+  // a thin rim only: a wide fresnel band turns the black skin grey
+  float fr = pow(1.0 - facing, 5.0);
   totalEmissiveRadiance += fr * mix(uRimWarm, uRimCool, smoothstep(-0.2, 0.8, normal.y)) * (1.0 - m);
 }`
       );

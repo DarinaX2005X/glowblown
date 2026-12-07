@@ -4,4 +4,6 @@
 export { glowColor, heatAmount, heatState } from '@kit/object/heat';
 export { drawingSvg } from '@kit/object/drawing';
 export { icon } from '@kit/ui/icons';
-export { hintPress, hintSwipe } from '@kit/ui/components';
+export { esc, hintPress, hintSwipe } from '@kit/ui/components';
+export { sceneHtml } from '@kit/object/scene';
+export { stageSvg } from '@kit/object/stage';

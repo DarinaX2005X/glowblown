@@ -149,7 +149,7 @@ export class Coach {
     if (stiff && !this.fired) return 'fire';
     // today's new technique, once it is useful
     for (const k of ['jacks', 'tilt', 'marver'] as const) {
-      if (this.techniques.has(k) && !this.seen.has(k) && !this.used.has(k) && r.fill > 0.3) return k;
+      if (this.techniques.has(k) && !this.seen.has(k) && !this.used.has(k) && this.breathed && r.fill > 0.3) return k;
     }
     if (this.techniques.has('fire') && !this.seen.has('fire') && !this.fired && r.fill > 0.45) return 'fire';
     return null;

@@ -1,17 +1,9 @@
-// Incandescence ramp for Sal's ember spots: the same stops as the glass (kit/src/object/heat.ts),
-// so a spot at 1000 degrees is exactly the colour of glass at 1000 degrees.
-// The kit is not reachable from the client build yet (no @kit alias); when it is, import GLOW_STOPS from there.
+// Incandescence ramp for Sal's ember spots: the kit's glass stops (kit/src/object/heat.ts), so a
+// spot at 1000 degrees is exactly the colour of glass at 1000 degrees. Mixed in linear light.
 
-const GLOW_STOPS: Array<[number, string]> = [
-  [520, '#2b0703'],
-  [600, '#5e1206'],
-  [700, '#a1210b'],
-  [800, '#d6420f'],
-  [900, '#f4691b'],
-  [1000, '#ff943a'],
-  [1100, '#ffc06c'],
-  [1200, '#ffe2aa'],
-];
+import { GLOW_STOPS } from '@kit/object/heat';
+
+export { heatAmount } from '@kit/object/heat';
 
 const toLin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
@@ -44,9 +36,4 @@ export function heatLinear(t: number, out: { r: number; g: number; b: number }):
   out.r = last[1];
   out.g = last[2];
   out.b = last[3];
-}
-
-/** 0 when cold, 1 when fully incandescent (same curve as the kit). */
-export function heatAmount(t: number): number {
-  return Math.max(0, Math.min(1, (t - 480) / (1100 - 480)));
 }

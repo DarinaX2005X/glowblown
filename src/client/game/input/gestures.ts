@@ -43,6 +43,8 @@ type Ptr = {
 const SLOP = 10;
 /** A still finger on the glass becomes jaws after this long, ms. */
 const JAWS_MS = 150;
+/** Sal inhales before the flame comes; a swipe begun on him within this time is a spin, ms. */
+const FIRE_TO_SPIN_MS = 220;
 /** Spin impulse per normalized px of swipe (the prototype's 0.55 at 390 px). */
 const SPIN_PER_PX = 0.55;
 const REF_SPAN = 390;
@@ -95,6 +97,17 @@ export class Gestures {
       this.addSpin(d);
       const vNow = (this.norm(d) / dt) * 1000;
       p.v = p.v * 0.5 + vNow * 0.5;
+    } else if (p.mode === 'fire' && t - p.t0 < FIRE_TO_SPIN_MS) {
+      // a quick swipe that starts on Sal (he sits beside the drop) meant the glass: spin, no fire
+      const mx = x - p.x0;
+      const my = y - p.y0;
+      if (Math.hypot(mx, my) > SLOP * 2) {
+        p.mode = 'spin';
+        p.axis = Math.abs(mx) >= Math.abs(my) ? 'x' : 'y';
+        this.addSpin(p.axis === 'x' ? mx : my);
+        this.host.onStart?.('spin', 0.6);
+        this.syncFire();
+      }
     }
     p.x = x;
     p.y = y;

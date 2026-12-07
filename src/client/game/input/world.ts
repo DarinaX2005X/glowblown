@@ -77,11 +77,17 @@ export class World {
     }
   }
 
-  zoneAt(x: number, y: number): Zone {
+  /**
+   * One gesture per place: below the breath line a thumb always blows (whatever stands behind it:
+   * the steel table, Sal's tail), so the main action never turns into something else by accident.
+   * Above the line Sal answers, then the glass, then the table on the days that roll on it.
+   */
+  zoneAt(x: number, y: number, marverDay = false): Zone {
+    if (y >= this.breathTop) return 'breath';
     const hit = this.scene.hit(x, y);
     if (hit === 'sal') return 'sal';
-    if (y >= this.breathTop) return hit === 'marver' ? 'marver' : 'breath';
     if (hit === 'glass') return 'glass';
+    if (hit === 'marver' && marverDay) return 'marver';
     return 'air';
   }
 
