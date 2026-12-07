@@ -17,3 +17,10 @@ Thumbs.db
 # vibemachina: working media
 .work/
 *.log
+node_modules
+.DS_Store
+dist
+.env
+*.tsbuildinfo
+*.tsbuildinfo
+.work/

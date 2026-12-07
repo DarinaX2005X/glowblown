@@ -1,0 +1,106 @@
+// /internal/* — called by Reddit: scheduler, moderator menu, form, triggers.
+// Every path here must match devvit.json (scripts/check.mjs verifies both directions).
+
+import { Hono } from 'hono';
+import type { OnPostDeleteRequest, TriggerResponse, UiResponse } from '@devvit/web/shared';
+import { addDays, isDayKey, isPlayableDay, todayKey } from '../../shared/day';
+import { cleanupPost, dailyTick, ensureDailyPost, type EnsureResult } from '../core/posts';
+import type { Deps } from '../core/ports';
+
+function toUi(result: EnsureResult): UiResponse {
+  if (result.status === 'busy') {
+    return { showToast: 'The post is being created right now. Refresh in a minute.' };
+  }
+  const text = result.status === 'created' ? `Posted the order of ${result.day}.` : `The post of ${result.day} already exists.`;
+  return result.url
+    ? { showToast: { text, appearance: 'success' }, navigateTo: result.url }
+    : { showToast: { text, appearance: 'success' } };
+}
+
+export function createInternal(deps: Deps): Hono {
+  const internal = new Hono();
+
+  // Hourly at :05. The handler is idempotent and works on the UTC day, so a missed run is
+  // repaired by the next one and the cron's own timezone does not matter.
+  internal.post('/scheduler/daily-post', async (c) => {
+    try {
+      const result = await dailyTick(deps);
+      console.log(`[cron] daily post ${result.day}: ${result.status}`);
+    } catch (error) {
+      console.error('[cron] daily post failed', error);
+    }
+    return c.json({ status: 'ok' });
+  });
+
+  internal.post('/menu/daily-post', async (c) => {
+    try {
+      return c.json<UiResponse>(toUi(await ensureDailyPost(deps, todayKey(deps.now()))));
+    } catch (error) {
+      console.error('[menu] daily post failed', error);
+      return c.json<UiResponse>({ showToast: 'Could not create the post. Check the app logs.' });
+    }
+  });
+
+  internal.post('/menu/date-post', async (c) => {
+    const yesterday = addDays(todayKey(deps.now()), -1);
+    return c.json<UiResponse>({
+      showForm: {
+        name: 'datePostForm',
+        form: {
+          title: 'Post the order of a date',
+          description: 'Creates the post of a past day (up to 29 days back) for practice.',
+          fields: [{ type: 'string', name: 'day', label: 'Date (YYYY-MM-DD, UTC)', required: true }],
+          acceptLabel: 'Post',
+        },
+        data: { day: yesterday },
+      },
+    });
+  });
+
+  internal.post('/form/date-post', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { day?: unknown } | null;
+    const day = typeof body?.day === 'string' ? body.day.trim() : '';
+    if (!isDayKey(day) || !isPlayableDay(day, todayKey(deps.now()))) {
+      return c.json<UiResponse>({ showToast: 'Pick a date from the last 30 days, written as YYYY-MM-DD.' });
+    }
+    try {
+      return c.json<UiResponse>(toUi(await ensureDailyPost(deps, day)));
+    } catch (error) {
+      console.error('[form] date post failed', error);
+      return c.json<UiResponse>({ showToast: 'Could not create the post. Check the app logs.' });
+    }
+  });
+
+  const installHandler = async () => {
+    try {
+      const result = await ensureDailyPost(deps, todayKey(deps.now()));
+      console.log(`[install] daily post ${result.day}: ${result.status}`);
+    } catch (error) {
+      console.error('[install] daily post failed', error);
+    }
+  };
+
+  internal.post('/triggers/on-app-install', async (c) => {
+    await installHandler();
+    return c.json<TriggerResponse>({});
+  });
+
+  internal.post('/triggers/on-app-upgrade', async (c) => {
+    await installHandler();
+    return c.json<TriggerResponse>({});
+  });
+
+  internal.post('/triggers/on-post-delete', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as Partial<OnPostDeleteRequest> | null;
+    if (body?.postId) {
+      try {
+        await cleanupPost(deps, body.postId);
+      } catch (error) {
+        console.error('[trigger] cleanup failed', error);
+      }
+    }
+    return c.json<TriggerResponse>({});
+  });
+
+  return internal;
+}
