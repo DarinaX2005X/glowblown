@@ -10,6 +10,7 @@ import type {
   InitResponse,
   LeaderboardResponse,
   PostData,
+  PreviewResponse,
 } from './contract-next';
 import { postDataSize } from './core/postdata';
 import { dailyPost, DAY_MS, masterLog, open, pngDataUrl, T0, world } from './test-world';
@@ -94,6 +95,17 @@ describe('attempts', () => {
     expect(board.json.scope).toBe('day');
     expect(board.json.top.map((r) => r.username)).toEqual(['alice', 'bob']);
     expect(board.json.me).toMatchObject({ rank: 2, username: 'bob' });
+    // Rows carry the silhouette and time for the board's mini glass.
+    expect(board.json.top[0]?.profile).toEqual(first.json.result.profile);
+    expect(board.json.top[0]?.timeTicks).toBe(first.json.result.timeTicks);
+    expect(board.json.me?.profile).toBeDefined();
+    expect(board.json.me?.timeTicks).toBeGreaterThan(0);
+    // The stored piece remembers the order's glass and silhouette; the preview tells the viewer's rank.
+    const mine = await w.call<InitResponse>('GET', '/api/init');
+    expect(mine.json.me.best?.glass).toBe(init.json.order.glass);
+    expect(mine.json.me.best?.target).toEqual(init.json.order.target);
+    const pre = await w.call<PreviewResponse>('GET', '/api/preview');
+    expect(pre.json.me.rank).toBe(2);
 
     expect(w.store.keysWithoutTtl()).toEqual([]);
   });
@@ -180,6 +192,8 @@ describe('challenge and ghost', () => {
     const board = await w.call<LeaderboardResponse>('GET', '/api/leaderboard?scope=post');
     expect(board.json).toMatchObject({ scope: 'post', players: 1 });
     expect(board.json.top[0]).toMatchObject({ username: 'bob', rank: 1 });
+    expect(board.json.top[0]?.profile).toBeDefined();
+    expect(board.json.top[0]?.timeTicks).toBeGreaterThan(0);
 
     // Deleting the challenge post removes everything scoped to it, and alice may challenge again.
     await w.call('POST', '/internal/triggers/on-post-delete', { type: 'PostDelete', postId: challenge.id });

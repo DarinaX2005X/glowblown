@@ -95,7 +95,7 @@ export async function topRows(deps: Deps, day: DayKey, count: number): Promise<L
   members.forEach((m, i) => {
     const p = pieces[i];
     if (!p) return;
-    rows.push({ rank: i + 1, username: p.username, score: m.score, stars: p.stars, matchPm: p.matchPm, outcome: p.outcome });
+    rows.push({ rank: i + 1, username: p.username, score: m.score, stars: p.stars, matchPm: p.matchPm, outcome: p.outcome, profile: p.profile, timeTicks: p.timeTicks });
   });
   return rows;
 }
@@ -111,7 +111,7 @@ export async function topAnswers(deps: Deps, postId: string, count: number): Pro
   members.forEach((m, i) => {
     const a = records[i];
     if (!a) return;
-    rows.push({ rank: i + 1, username: a.username, score: m.score, stars: a.stars, matchPm: a.matchPm, outcome: a.outcome });
+    rows.push({ rank: i + 1, username: a.username, score: m.score, stars: a.stars, matchPm: a.matchPm, outcome: a.outcome, profile: a.profile, timeTicks: a.timeTicks });
   });
   return rows;
 }
@@ -122,7 +122,7 @@ export async function answerOf(deps: Deps, postId: string, userId: string): Prom
     readJson<AnswerRecord>(deps.store, [K.answer(postId, userId)]),
   ]);
   if (rank === null || !a) return null;
-  return { rank, username: a.username, score: a.score, stars: a.stars, matchPm: a.matchPm, outcome: a.outcome };
+  return { rank, username: a.username, score: a.score, stars: a.stars, matchPm: a.matchPm, outcome: a.outcome, profile: a.profile, timeTicks: a.timeTicks };
 }
 
 export async function dayStats(deps: Deps, day: DayKey, top = 5): Promise<DayStats> {
@@ -254,7 +254,9 @@ async function dayAttempt(
       day: log.day,
       dayNumber: dayNumber(log.day),
       shape: order.shape,
+      glass: order.glass,
       title: order.title,
+      target: order.target,
       outcome: result.outcome,
       stars: result.stars,
       score: result.score,

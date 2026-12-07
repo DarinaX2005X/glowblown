@@ -62,7 +62,7 @@
 .order__body { display: grid; grid-template-columns: 1fr auto; gap: var(--s-3); align-items: end; }
 .order__drawing { margin: 0; }
 .order__drawing svg { display: block; }
-.order__name { font: var(--t-hand-xl); font-variation-settings: var(--hand-axes); color: var(--c-ink); margin: 0; overflow-wrap: anywhere; }
+.order__name { font: var(--t-hand-xl); font-variation-settings: var(--hand-axes); color: var(--c-ink); margin: 0; overflow-wrap: normal; }
 
 /* printed field label above a handwritten entry on its rule */
 .field { display: grid; gap: 2px; min-width: 0; }

@@ -57,8 +57,6 @@
 .sp-post--empty { display: grid; place-items: center; padding: var(--s-4); background: var(--c-field); }
 .sp-empty { max-width: 340px; display: grid; gap: var(--s-3); }
 
-/* a short post keeps the name and the stub, a narrow one drops the field label */
-
 @media (prefers-reduced-motion: reduce) {
   .sp-furnace, .sp-sal { animation: none; }
   .sp-frame { transition: none; }

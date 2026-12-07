@@ -2,6 +2,7 @@
 // Every response is either { ok: true, ... } or ApiError. Examples live in PLAN.md.
 
 import type { DayKey } from './day';
+import type { DailyExtras } from './postdata';
 import type {
   GestureLog,
   GlassId,
@@ -43,7 +44,7 @@ export type PostData =
       target: string;
       /** On a community Sunday: the player whose order this is ("Order by u/…"). */
       by?: string;
-    }
+    } & DailyExtras
   | {
       kind: 'challenge';
       v: 1;
@@ -88,7 +89,11 @@ export type PieceSummary = {
   day: DayKey;
   dayNumber: number;
   shape: ShapeId;
+  /** Glass of the order; pieces stored before this field existed lack it. */
+  glass?: GlassId;
   title: string;
+  /** The order's silhouette; absent on older pieces. */
+  target?: QuantProfile;
   outcome: Outcome;
   stars: number;
   score: number;
@@ -121,6 +126,9 @@ export type LeaderboardRow = {
   stars: number;
   matchPm: number;
   outcome: Outcome;
+  /** Silhouette of the piece, for the board's mini glass. */
+  profile?: QuantProfile;
+  timeTicks?: number;
 };
 
 export type DayStats = {
@@ -158,7 +166,7 @@ export type PreviewResponse = {
   day: DayKey;
   dayNumber: number;
   isToday: boolean;
-  me: Pick<Me, 'loggedIn' | 'username' | 'streak' | 'best'>;
+  me: Pick<Me, 'loggedIn' | 'username' | 'streak' | 'best' | 'rank'>;
   players: number;
   challenge: ChallengeInfo | null;
   /** Author of the order when it is a community one (commission post or community Sunday). */

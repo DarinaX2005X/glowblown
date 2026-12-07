@@ -103,10 +103,15 @@ export function createApi(deps: Deps): Hono {
       const post = await resolvePost(deps);
       const v = await viewer();
       const day = post.day;
-      const [players, best, stats, challenge, author] = await Promise.all([
+      const [players, best, stats, rank, challenge, author] = await Promise.all([
         deps.store.zCard(post.kind === 'commission' ? K.answers(post.postId) : K.board(day)),
         v.userId ? findPiece(deps, v.userId, post, day) : Promise.resolve(null),
         v.userId ? getUserStats(deps, v.userId) : Promise.resolve(null),
+        v.userId
+          ? post.kind === 'commission'
+            ? answerOf(deps, post.postId, v.userId).then((r) => ({ rank: r?.rank ?? null }))
+            : getRank(deps, day, v.userId)
+          : Promise.resolve(null),
         challengeInfo(post, v),
         orderOf(post, v),
       ]);
@@ -115,7 +120,7 @@ export function createApi(deps: Deps): Hono {
         day,
         dayNumber: dayNumber(day),
         isToday: post.kind !== 'commission' && day === todayKey(deps.now()),
-        me: { loggedIn: v.userId !== null, username: v.username, streak: stats?.streak ?? 0, best },
+        me: { loggedIn: v.userId !== null, username: v.username, streak: stats?.streak ?? 0, best, rank: rank?.rank ?? null },
         players,
         challenge,
         by: author.by,
@@ -196,7 +201,7 @@ export function createApi(deps: Deps): Hono {
       if (v.userId) {
         const [{ rank }, piece] = await Promise.all([getRank(deps, day, v.userId), findPiece(deps, v.userId, { kind: 'unknown', day, postId: null }, day)]);
         if (rank !== null && piece) {
-          me = { rank, username: v.username ?? '', score: piece.score, stars: piece.stars, matchPm: piece.matchPm, outcome: piece.outcome };
+          me = { rank, username: v.username ?? '', score: piece.score, stars: piece.stars, matchPm: piece.matchPm, outcome: piece.outcome, profile: piece.profile, timeTicks: piece.timeTicks };
         }
       }
       return c.json<LeaderboardResponse>({ ok: true, scope: 'day', day, top, me, players });
