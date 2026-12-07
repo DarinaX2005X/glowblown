@@ -56,6 +56,8 @@ export type Scene = {
 /** The gaffer's hands: the pipe tilts about this point, far back along it. */
 const PIVOT_X = -30;
 const COOL_S = 1.8;
+/** Hot glass is the brightest thing in the room, brighter than the furnace mouth behind it. */
+const GLOW_GAIN = 1.7;
 
 /**
  * Where the furniture stands for each screen shape, in cm along the stage axes (a: to the right
@@ -64,9 +66,9 @@ const COOL_S = 1.8;
  * glows above and behind him; the window is cut by the top-left corner.
  */
 const PLACE = {
-  tall: { salA: 0.45, salA0: 8, salB: -30, salScale: 0.85, mouthA: 18, mouthB: 165, mouthY: 2, winA: 22, winY: 8 },
-  square: { salA: 0.9, salA0: 7, salB: -6, salScale: 0.85, mouthA: 30, mouthB: 165, mouthY: 2, winA: 28, winY: 2 },
-  wide: { salA: 1.0, salA0: 9, salB: 0, salScale: 0.8, mouthA: 40, mouthB: 165, mouthY: 0, winA: 34, winY: -2 },
+  tall: { salA: 0.2, salA0: 5, salB: -38, salScale: 0.8, mouthA: 18, mouthB: 165, mouthY: 2, winA: 22, winY: 8 },
+  square: { salA: 1.0, salA0: 9, salB: -6, salScale: 0.85, mouthA: 30, mouthB: 165, mouthY: 2, winA: 28, winY: 2 },
+  wide: { salA: 1.0, salA0: 13, salB: 0, salScale: 0.85, mouthA: 40, mouthB: 165, mouthY: 0, winA: 34, winY: -2 },
 };
 
 type EndState = {
@@ -233,7 +235,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     ruby: new THREE.Color('#ff5d78').convertSRGBToLinear(),
     canes: 0,
     caneColor: new THREE.Color('#6f93ff').convertSRGBToLinear(),
-    glowGain: 1,
+    glowGain: GLOW_GAIN,
     absorb: 0.25,
   };
   glass.setLook(look);
@@ -382,7 +384,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     look.tint.copy(o.glass === 'ruby' ? new THREE.Color(GLASS_COLOR.clear).convertSRGBToLinear() : tint);
     look.absorb = (o.glass === 'ruby' ? 0.32 : (density[key] ?? 0.1)) * 4;
     look.opal = o.glass === 'opal' ? 1 : 0;
-    look.glowGain = o.glass === 'cobalt' ? 0.72 : o.glass === 'opal' ? 0.8 : 1;
+    look.glowGain = GLOW_GAIN * (o.glass === 'cobalt' ? 0.72 : o.glass === 'opal' ? 0.8 : 1);
     if (o.casing) {
       look.tint.lerp(new THREE.Color(GLASS_COLOR[o.casing.color] ?? GLASS_COLOR.clear).convertSRGBToLinear(), Math.min(0.85, o.casing.frac * 3));
       look.absorb = Math.max(look.absorb, 1.0);

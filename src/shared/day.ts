@@ -3,7 +3,7 @@
 
 export type DayKey = string;
 
-/** Gaffer #1 is the first public day. Earlier days get numbers <= 0 (development only). */
+/** Glowblown #1 is the first public day. Earlier days get numbers <= 0 (development only). */
 export const EPOCH_DAY: DayKey = '2026-12-08';
 
 /** How many past days stay playable and stored (Devvit Rules: user data at most ~30 days). */
@@ -47,7 +47,7 @@ export function addDays(day: DayKey, delta: number): DayKey {
   return dayFromIndex(dayIndex(day) + delta);
 }
 
-/** Public number shown in titles: "Gaffer #12". */
+/** Public number shown in titles: "Glowblown #12". */
 export function dayNumber(day: DayKey): number {
   return dayIndex(day) - dayIndex(EPOCH_DAY) + 1;
 }

@@ -59,7 +59,8 @@
   0%, 100% { box-shadow: var(--e-rim), var(--e-float), 0 0 0 0 rgb(244 105 27 / 0); }
   50% { box-shadow: var(--e-rim), var(--e-float), 0 0 0 12px rgb(244 105 27 / 0.2); }
 }
-.wk-mouth__press { position: absolute; inset: 0; display: grid; place-items: center; }
+.wk-mouthwrap { position: relative; display: grid; place-items: center; }
+.wk-mouth__press { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .wk-mouth__press .hint { position: relative; color: var(--c-text); }
 
 /* ---------- drawn gestures over the scene ---------- */

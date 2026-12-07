@@ -190,6 +190,10 @@ void main() {
   float specF = 0.08 + 0.92 * pow(1.0 - cosT, 3.0);
   col += vec3(0.55, 0.72, 1.0) * win * (2.2 + 4.0 * specF) * (1.0 - 0.35 * hot);
   col += vec3(1.0, 0.62, 0.3) * mouth * (1.6 + 3.0 * specF);
+  // and one small hard highlight of the moonlit window that every glossy surface shows
+  vec3 Lw = normalize(uWinPos - vWorld);
+  float hw = pow(max(dot(N, normalize(Lw + V)), 0.0), 220.0);
+  col += vec3(0.75, 0.88, 1.0) * hw * 6.0;
   // a thin bright rim at grazing angles keeps the form against the dark room
   float rim = pow(1.0 - cosT, 4.0);
   col += (env * 1.2 + vec3(0.04, 0.06, 0.07)) * rim * (1.0 - 0.6 * hot);

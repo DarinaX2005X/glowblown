@@ -6,8 +6,8 @@ import react from '@vitejs/plugin-react';
 // Local development without Devvit: the client pages run on http://localhost:5173
 // and /api/* is answered by the real route code with in-memory Redis and a fake Reddit.
 // Open /splash.html (inline view) or /game.html (expanded view).
-// Query params: ?day=YYYY-MM-DD picks the order day, ?post=challenge opens a challenge post,
-// ?user=anon plays logged out.
+// Query params: ?day=YYYY-MM-DD picks the order day, ?post=daily|challenge|commission|sunday picks
+// the post, ?user=anon|<name> picks the player, ?crowd=0 is an empty subreddit (see src/server/local/scene.ts).
 
 const root = path.resolve(import.meta.dirname);
 

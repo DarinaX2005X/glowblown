@@ -1097,7 +1097,7 @@ export class SalRig implements Sal {
     const ty = rest ? 0 : sp.torsoYaw.x;
     const hop = rest ? 0 : this.hopY;
     const H = this.H.set(0, 2.05 - crouch * 0.45 + hop, -3.0);
-    const th = ((8 + 24 * rear - crouch * 12) * Math.PI) / 180;
+    const th = ((10 + 30 * rear - crouch * 14) * Math.PI) / 180;
     const cy = Math.cos(ty);
     const sy = Math.sin(ty);
     this.chest.set(Math.cos(th) * sy, Math.sin(th), Math.cos(th) * cy);

@@ -8,5 +8,9 @@ import type { Sal, SalContext } from './types';
 export type { Sal, SalContext, SalEvent, SalGesture, SalGlass } from './types';
 
 export function createSal(ctx: SalContext, tier: 'high' | 'medium' | 'low' = 'high'): Sal {
-  return new SalRig(ctx, tier);
+  const sal = new SalRig(ctx, tier);
+  // development only: lets checkpoint scripts drive Sal from the page (absent from builds)
+  const env = (import.meta as unknown as { env?: { DEV?: boolean } }).env;
+  if (env?.DEV) (window as unknown as { __sal?: Sal }).__sal = sal;
+  return sal;
 }

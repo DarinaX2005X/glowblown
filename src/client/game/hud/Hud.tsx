@@ -104,11 +104,13 @@ export function Hud({ snap, order, seen, muted, onFinish, onMute, bind }: Props)
             <b>{heat.word}</b>
             {heat.hint && <span>{heat.hint}</span>}
           </div>
-          <div ref={mouth} className={`mouthpiece wk-mouth${snap.blowing ? ' is-blowing' : ''}${snap.danger ? ' is-danger' : ''}${calling ? ' is-calling' : ''}`} role="presentation">
-            <svg viewBox="0 0 104 104" aria-hidden="true">
-              <circle className="track" cx="52" cy="52" r="48" fill="none" strokeWidth="5" />
-              <circle className="fill" cx="52" cy="52" r="48" fill="none" strokeWidth="5" strokeLinecap="round" />
-            </svg>
+          <div className="wk-mouthwrap">
+            <div ref={mouth} className={`mouthpiece wk-mouth${snap.blowing ? ' is-blowing' : ''}${snap.danger ? ' is-danger' : ''}${calling ? ' is-calling' : ''}`} role="presentation">
+              <svg viewBox="0 0 104 104" aria-hidden="true">
+                <circle className="track" cx="52" cy="52" r="48" fill="none" strokeWidth="5" />
+                <circle className="fill" cx="52" cy="52" r="48" fill="none" strokeWidth="5" strokeLinecap="round" />
+              </svg>
+            </div>
             {calling && <span className="wk-mouth__press" dangerouslySetInnerHTML={{ __html: hintPress() }} />}
           </div>
           <div className="wk-breath__key">{snap.desktop && <span className="key">Space</span>}</div>

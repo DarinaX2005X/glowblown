@@ -138,11 +138,13 @@ export function skinUniforms(map: THREE.Texture): SkinUniforms {
 export function skinMaterial(u: SkinUniforms): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color('#1d1715'),
-    roughness: 0.46,
+    roughness: 0.5,
     metalness: 0,
-    clearcoat: 0.75,
-    clearcoatRoughness: 0.3,
-    specularIntensity: 0.6,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.32,
+    specularIntensity: 0.5,
+    // the room's baked environment is bright; full strength turns the black skin grey
+    envMapIntensity: 0.28,
   });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);

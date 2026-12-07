@@ -47,7 +47,7 @@ const mouthMat = () =>
         float r = length(q);
         float n = vnoise(vec3(q * 2.6 + vec2(0.0, -t * 1.2), t * 0.5)) * 0.6 + vnoise(vec3(q * 5.5 + vec2(0.0, -t * 2.2), t)) * 0.4;
         float heat = (1.0 - 0.5 * r) * (0.75 + 0.6 * n);
-        col = mix(vec3(1.0, 0.45, 0.1), vec3(1.0, 0.8, 0.5), smoothstep(0.5, 1.1, heat)) * (1.4 + 2.2 * heat);
+        col = mix(vec3(1.0, 0.36, 0.07), vec3(1.0, 0.7, 0.36), smoothstep(0.6, 1.2, heat)) * (1.0 + 1.5 * heat);
       }
       // the lip is cooler and sooty
       float lip = smoothstep(0.82, 1.0, length(p));
@@ -65,8 +65,8 @@ const skyMat = () =>
     fragmentShader: /* glsl */ `
     uniform vec2 uMoon; varying vec2 vUv;
     void main(){
-      vec3 top = vec3(0.05, 0.09, 0.2);
-      vec3 low = vec3(0.16, 0.24, 0.42);
+      vec3 top = vec3(0.1, 0.17, 0.36);
+      vec3 low = vec3(0.3, 0.42, 0.75);
       vec3 c = mix(low, top, smoothstep(0.0, 1.0, vUv.y));
       vec2 d = (vUv - uMoon) * vec2(1.0, 1.4);
       float r = length(d);
@@ -439,7 +439,7 @@ export class Workshop {
     // its mouth points at the working spot, not at us: we see the drum at an angle and the mouth
     // as an opening with depth, which is what keeps it from reading as a lamp
     const workL = toLocal(l.work);
-    this.furnace.rotation.set(0, Math.atan2(workL.x - mouthL.x, workL.z - mouthL.z) - 0.42, 0);
+    this.furnace.rotation.set(0, Math.atan2(workL.x - mouthL.x, workL.z - mouthL.z) - 0.8, 0);
     const wallZ = mouthL.z - 56;
     this.room.position.set(0, 0, wallZ);
     const floorLocalY = l.floorY;

@@ -7,8 +7,14 @@ import type {
   AttemptRequest,
   AttemptResponse,
   ChallengeResponse,
+  CommentPreviewResponse,
   CommentResponse,
+  CommissionRequest,
+  CommissionResponse,
+  CommissionsResponse,
   FlairResponse,
+  GhostResponse,
+  ImageResponse,
   InitResponse,
   LeaderboardResponse,
   PreviewResponse,
@@ -50,11 +56,24 @@ export const api = {
   preview: () => call<PreviewResponse>('GET', '/api/preview'),
   init: () => call<InitResponse>('GET', '/api/init'),
   attempt: (req: AttemptRequest) => call<AttemptResponse>('POST', '/api/attempt', req),
-  leaderboard: (day?: DayKey) => call<LeaderboardResponse>('GET', `/api/leaderboard${day ? `?day=${day}` : ''}`),
-  shelf: () => call<ShelfResponse>('GET', '/api/shelf'),
+  leaderboard: (day?: DayKey, scope?: 'post') => {
+    const q = [day ? `day=${day}` : '', scope ? `scope=${scope}` : ''].filter(Boolean).join('&');
+    return call<LeaderboardResponse>('GET', `/api/leaderboard${q ? `?${q}` : ''}`);
+  },
+  /** `week` is any day of the wanted week; default is the current one. */
+  shelf: (week?: DayKey) => call<ShelfResponse>('GET', `/api/shelf${week ? `?week=${week}` : ''}`),
   replay: (who: 'me' | 'top', day?: DayKey) =>
     call<ReplayResponse>('GET', `/api/replay?who=${who}${day ? `&day=${day}` : ''}`),
-  challenge: (day: DayKey) => call<ChallengeResponse>('POST', '/api/challenge', { day }),
-  comment: (day: DayKey) => call<CommentResponse>('POST', '/api/comment', { day }),
+  ghost: (who?: 'top' | 'master') => call<GhostResponse>('GET', `/api/ghost${who ? `?who=${who}` : ''}`),
+  commission: (req: CommissionRequest) => call<CommissionResponse>('POST', '/api/commission', req),
+  commissions: () => call<CommissionsResponse>('GET', '/api/commissions'),
+  /** Uploads a card (data URL of a PNG or JPEG); pass the returned mediaUrl as `image` below. */
+  image: (image: string) => call<ImageResponse>('POST', '/api/image', { image }),
+  challenge: (day: DayKey, image?: string) =>
+    call<ChallengeResponse>('POST', '/api/challenge', image ? { day, image } : { day }),
+  commentPreview: (day?: DayKey) =>
+    call<CommentPreviewResponse>('GET', `/api/comment/preview${day ? `?day=${day}` : ''}`),
+  comment: (day: DayKey, image?: string) =>
+    call<CommentResponse>('POST', '/api/comment', image ? { day, image } : { day }),
   flair: () => call<FlairResponse>('POST', '/api/flair', {}),
 };
