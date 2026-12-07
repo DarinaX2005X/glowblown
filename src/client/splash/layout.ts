@@ -61,6 +61,12 @@ function densityFor(sheet: Rect, cap: Layout['density']): Layout['density'] {
   return order[Math.min(order.indexOf(fits), order.indexOf(cap))] ?? 'xs';
 }
 
+/** Height the order's paper takes at the foot of a post (letterhead, name, glass, signs, stub). */
+function paperFor(family: Family, density: Layout['density']): number {
+  if (family === 'tall') return density === 'm' ? 236 : density === 's' ? 170 : 124;
+  return density === 'm' ? 200 : density === 's' ? 158 : 124;
+}
+
 const intersects =(a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layout {
@@ -73,13 +79,32 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
     const shop = bake.shop;
     const tip0 = { x: shop.axis[0][0], y: shop.axis[0][1] };
     const tall = family === 'tall';
-    // the camera comes closer than the game's working shot: the pipe end on the left third,
-    // Sal still whole at the right edge, the drop as large as that allows
-    const want = tall ? { x: w * 0.28, y: h * 0.25 } : { x: w * (family === 'wide' ? 0.4 : 0.38), y: h * (family === 'wide' ? 0.4 : 0.37) };
+    const sb = shop.salBox;
     const s0 = Math.max(w / bake.w, h / bake.h);
-    const span = shop.sal.x + shop.sal.r * 1.15 - tip0.x;
-    const zoom = clamp((w - pad - want.x) / span / s0, 1, 1.6);
-    const { scale, ox, oy } = place(bake.w, bake.h, w, h, tip0, want, zoom);
+    const paperNeed = paperFor(family, density);
+    let scale: number;
+    let ox: number;
+    let oy: number;
+    if (tall) {
+      // Sal is the face of a narrow post: he sits under the drop, about a third of the post high,
+      // whole on the bench, his feet a little behind the top edge of the order across the foot
+      const paperTop = h - pad - paperNeed;
+      const down = sb.y + sb.h * 0.9 - tip0.y;
+      const across = sb.x + sb.w - tip0.x;
+      const s = Math.max(s0, Math.min((0.34 * h) / sb.h, (w - pad * 2) / across, (paperTop - pad - h * 0.08) / down));
+      const tipX = Math.max(pad + 8, (w - across * s) / 2);
+      const tipY = paperTop - down * s;
+      scale = s;
+      ox = clamp(tipX - tip0.x * s, w - bake.w * s, 0);
+      oy = clamp(tipY - tip0.y * s, h - bake.h * s, 0);
+    } else {
+      // the camera comes closer than the game's working shot: the pipe end on the left third,
+      // Sal whole at the right edge, the drop as large as that allows
+      const want = { x: w * (family === 'wide' ? 0.4 : 0.38), y: h * (family === 'wide' ? 0.4 : 0.37) };
+      const span = sb.x + sb.w - tip0.x;
+      const zoom = clamp((w - pad - want.x) / span / s0, 1, 1.6);
+      ({ scale, ox, oy } = place(bake.w, bake.h, w, h, tip0, want, zoom));
+    }
     const P = (x: number, y: number): Pt => ({ x: x * scale + ox, y: y * scale + oy });
     const mouth = P(tip0.x, tip0.y);
     const a1 = P(shop.axis[1][0], shop.axis[1][1]);
@@ -92,9 +117,9 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
     const sal = shop.sal;
     const salC = P(sal.x, sal.y);
     const salR = sal.r * scale;
-    const salBox: Rect = { x: salC.x - salR * 0.9, y: salC.y - salR * 1.05, w: salR * 2.1, h: salR * 1.6 };
+    // his box from the baked 3D bounds, a little inside them (the bounds of a posed body are loose)
+    const salBox: Rect = { x: sb.x * scale + ox + sb.w * scale * 0.06, y: sb.y * scale + oy + sb.h * scale * 0.08, w: sb.w * scale * 0.88, h: sb.h * scale * 0.86 };
     // the piece keeps clear of Sal and of the frame; on a tall post also of the paper across the foot
-    const paperNeed = density === 'm' ? 200 : density === 's' ? 158 : 124;
     // a narrow post has no room beside the pipe: the order runs across the foot there
     const across = tall || mouth.x - pad - 4 < 200;
     const maxD = across ? Math.min(h * 0.4, 2 * (h - pad - paperNeed - 8 - mouth.y)) : Math.min(h * 0.52, 2 * (mouth.y - pad), 2 * (h - pad - mouth.y));
@@ -121,7 +146,7 @@ export function layout(w: number, h: number, mode: Mode, size: PieceSize): Layou
     const pieceBottom = box.y + box.h;
     // the order lies on the floor under the pipe, left of the glass; on a tall post across the foot
     const sheet: Rect = across
-      ? { x: pad, y: Math.min(h - paperNeed - pad, pieceBottom + 6), w: w - pad * 2, h: 0 }
+      ? { x: pad, y: tall ? h - paperNeed - pad : Math.min(h - paperNeed - pad, pieceBottom + 6), w: w - pad * 2, h: 0 }
       : { x: pad, y: paperTop, w: paperBox?.w ?? 214, h: 0 };
     sheet.h = h - pad - sheet.y;
     const clip = shop.clip;

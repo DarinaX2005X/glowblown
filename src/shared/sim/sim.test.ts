@@ -311,6 +311,15 @@ describe('orders of the day', () => {
     expect(generateOrder('2026-12-10').festive).toBe(true);
   });
 
+  it('the house order of the ornament-week Sunday is its own festive piece', () => {
+    const sunday = generateOrder('2026-12-13');
+    expect(sunday.festive).toBe(true);
+    expect(sunday.shape).toBe('ornament');
+    const others = ['2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12', '2026-12-14', '2026-12-15', '2026-12-16'];
+    for (const day of others) expect(generateOrder(day).title, day).not.toBe(sunday.title);
+    expect(replay(sunday, sunday.master).stars).toBe(3);
+  });
+
   it('matches the golden replay', () => {
     const order = generateOrder(GOLDEN_DAY);
     const res = replay(order, order.master);

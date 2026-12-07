@@ -28,6 +28,18 @@ float vnoise(vec3 p) {
 }
 `;
 
+/**
+ * How far the temperature has fallen at a point of the cooling after Finish (0..1). Slow at first,
+ * so the glow passes through orange and ember red over most of the cooling instead of going out
+ * in its first half. The scene uses the same curve for the light the piece throws on the shop.
+ */
+export function coolCurve(k: number): number {
+  return Math.pow(Math.min(1, Math.max(0, k)), 1.6);
+}
+const glslCoolCurve = /* glsl */ `
+float coolCurve(float k) { return pow(clamp(k, 0.0, 1.0), 1.6); }
+`;
+
 const glassVert = /* glsl */ `
 attribute float aTemp;
 attribute float aThick;
@@ -149,6 +161,7 @@ varying float vU;
 varying vec3 vViewN;
 ${glslNoise}
 ${glslHeat()}
+${glslCoolCurve}
 ${glslRoomReflections}
 // length of a light path through a hollow body of revolution: chord through the outer circle
 // minus the chord through the cavity. A solid gather glows brightest in the middle, a thin
@@ -165,10 +178,13 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   if (!gl_FrontFacing) N = -N;
   float cosT = clamp(abs(dot(N, V)), 0.0, 1.0);
+  float path = shellPath(max(vRad, 0.25), max(vThick, 0.04), cosT);
   // The colour of the glass is the game's main gauge: it follows the hottest part of the piece
   // (what the coach reads), so a thin wall never looks set while the piece is still workable.
-  float T = mix(max(vTemp, uMaxT - 130.0), 22.0, uCool);
-  float path = shellPath(max(vRad, 0.25), max(vThick, 0.04), cosT);
+  // After Finish a thin wall clears first and a thick base or neck keeps its glow a little longer.
+  float lag = 0.3 * smoothstep(0.15, 0.6, vThick / max(vRad, 0.5));
+  float cf = coolCurve(clamp((uCool - lag) / (1.0 - lag), 0.0, 1.0));
+  float T = mix(max(vTemp, uMaxT - 130.0), 22.0, cf);
   float ang = atan(vObj.z, vObj.y);
   // cords: slightly different glass inside the wall, soft clouds that turn with the pipe
   float cord = vnoise(vec3(vObj.x * 0.35, cos(ang) * 1.6, sin(ang) * 1.6) + vec3(0.0, 0.0, 3.1)) * 0.65
@@ -222,6 +238,11 @@ void main() {
   trans = mix(trans, (diffEnv * 1.6 + vec3(0.2, 0.21, 0.2)) * tint, uOpal * 0.85);
   float F = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
   float cover = clamp(emitAmt * hot * 1.2, 0.0, 0.96);
+  // cooling after Finish: the glass clears as fast as its glow fades, so it goes from orange to
+  // clear through a see-through ember red, never through a dark opaque red
+  cover *= mix(1.0, smoothstep(0.06, 0.7, glowB), smoothstep(0.0, 0.15, uCool));
+  // cold glass in a dark room is seen by what it catches: the furnace and the window on its rims
+  float catchK = (1.0 - hot) * smoothstep(0.08, 0.6, uCool);
   vec3 col = trans * (1.0 - F) * (1.0 - cover) + env * F * mix(1.0, 0.6, hot) + emitC;
   // reflections of the room: the night window (cool) and the furnace mouth (warm)
   float win = windowSeen(vWorld, R);
@@ -241,13 +262,30 @@ void main() {
   // hot skin is darker and redder (tShift above), the cold edge greener and lighter.
   float edgeL = pow(1.0 - cosT, 7.0);
   col += mix(env * 0.9 + vec3(0.05, 0.07, 0.07), vec3(1.0, 0.82, 0.62) * 1.4, hot) * edgeL;
-  float band = smoothstep(0.45, 0.85, 1.0 - cosT) * (1.0 - smoothstep(0.9, 0.99, 1.0 - cosT));
-  col += (tint * vec3(0.55, 1.0, 0.8)) * band * 0.07 * (1.0 - hot) * (1.0 - uOpal);
+  float band = smoothstep(0.65, 0.9, 1.0 - cosT) * (1.0 - smoothstep(0.93, 0.99, 1.0 - cosT));
+  col += (tint * vec3(0.55, 1.0, 0.8)) * band * 0.05 * (1.0 - hot) * (1.0 - uOpal);
+  if (catchK > 0.0) {
+    // the furnace behind and to the side: its light comes through the rim turned to it, warms the
+    // face that looks at it, and fills the glass where the eye looks through it toward the mouth
+    vec3 Lf = normalize(uMouthPos - vWorld);
+    float nf = dot(N, Lf);
+    float rimF = pow(1.0 - cosT, 2.2) * smoothstep(-0.2, 0.75, nf);
+    float sheenF = pow(max(nf, 0.0), 3.0) * (0.2 + 0.8 * pow(1.0 - cosT, 1.5));
+    float thru = pow(max(dot(-V, Lf), 0.0), 8.0);
+    vec3 warm = vec3(1.0, 0.52, 0.2) * tint;
+    col += warm * (rimF * 1.1 + sheenF * 0.12) * catchK;
+    col += warm * absorb * thru * 0.06 * (1.0 - F) * catchK * (1.0 - uOpal * 0.5);
+    // the moonlit window on the opposite rim, cool
+    vec3 Lw = normalize(uWinPos - vWorld);
+    float rimW = pow(1.0 - cosT, 2.6) * smoothstep(0.0, 0.8, dot(N, Lw));
+    col += vec3(0.5, 0.66, 1.0) * rimW * 0.4 * catchK;
+  }
   col += seeds * (env * 0.5 + emitC * 0.6 + vec3(0.03));
   // canes are dense coloured glass: they read as stripes of colour on cold glass and as darker,
   // redder lines in the glow of hot glass
   if (cane > 0.0) {
-    vec3 caneCol = uCaneColor * (0.1 + diffEnv * 1.1) + env * F + emitC * 0.45;
+    // (cold: lit by the furnace too, so a stripe reads as coloured glass and not as a dark band)
+    vec3 caneCol = uCaneColor * (0.1 + diffEnv * 1.1 + catchK * 0.2) + env * F + emitC * 0.45;
     col = mix(col, caneCol, cane * 0.85);
   }
   // a glint that runs along the piece once it has cooled (the clink)
@@ -291,11 +329,12 @@ varying float vDose;
 varying float vU;
 varying vec3 vViewN;
 ${glslHeat()}
+${glslCoolCurve}
 void main() {
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(cameraPosition - vWorld);
   float cosT = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float T = mix(max(vTemp, uMaxT - 130.0), 22.0, uCool);
+  float T = mix(max(vTemp, uMaxT - 130.0), 22.0, coolCurve(uCool));
   float rim = pow(1.0 - cosT, 2.0);
   vec3 c = glowChroma(T) * glowIntensity(T) * uGlowGain * (0.08 + 0.32 * rim) * clamp(vThick * 1.5, 0.2, 1.0);
   vec3 R = reflect(-V, N);

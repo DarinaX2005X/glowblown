@@ -855,6 +855,15 @@ const DAILY: readonly NoteDef[] = [
     whims: ['minTwist'],
     text: 'My order, and I want the stripes to wind. Count the turns, and I will count them after you.',
   },
+  {
+    id: 'ferro-sun-5',
+    by: 'ferro',
+    themes: ['commission'],
+    glass: ['ruby'],
+    festive: true,
+    whims: ['minStrike'],
+    text: 'A red bauble for the shop\'s own tree, with gold bands. Ruby comes out of the pot pale and only turns red in the fire, so give it time there.',
+  },
 
   // Fallbacks for any order that nothing above fits
   {

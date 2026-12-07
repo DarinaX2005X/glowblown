@@ -43,11 +43,17 @@ function signsOf(extras: DailyExtras): Array<{ t: Technique; isNew: boolean }> {
   return sorted.slice(0, 3).map((t) => ({ t, isNew: t === today }));
 }
 
-/** The order's name in the hand as large as its longest word allows, never broken inside a word. */
-function nameSize(title: string, width: number): number {
+/**
+ * The order's name in the hand as large as its longest word allows, never broken inside a word.
+ * On a narrow post it keeps to one line when that still reads large: the paper stays low and
+ * leaves Sal and the drop the upper half.
+ */
+function nameSize(title: string, width: number, oneLine: boolean): number {
   const longest = Math.max(4, ...title.split(/[\s-]+/).map((w) => w.length));
-  const px = Math.floor(width / (longest * 0.6) / 2) * 2;
-  return Math.max(22, Math.min(40, px));
+  const px = Math.max(22, Math.min(40, Math.floor(width / (longest * 0.6) / 2) * 2));
+  if (!oneLine) return px;
+  const line = Math.floor(width / (title.length * 0.6) / 2) * 2;
+  return line >= 24 ? Math.min(px, line) : px;
 }
 
 function fitCaption(outcome: Outcome): string {
@@ -282,16 +288,18 @@ function Papers({ post, extras, L, preview, board, target, piece }: PapersProps)
   const players = post.kind === 'commission' ? (preview?.commission?.players ?? null) : (preview?.players ?? null);
   const count = post.kind === 'commission' ? (players === null ? null : players === 0 ? 'Nobody answered yet' : `${players} answered`) : countLine(players, isToday);
   const note = post.kind === 'daily' ? extras.note : undefined;
+  const tall = L.family === 'tall';
   return (
     <>
-      <Paper box={box} postH={L.h} tilt={-1.2} tapes={count ? ['tl'] : ['tl', 'tr']} label={`Work order No. ${no}: ${post.title}`} cls="sp-order">
+      <Paper box={box} postH={L.h} tilt={-1.2} tapes={count ? [tall ? 'tr' : 'tl'] : ['tl', 'tr']} label={`Work order No. ${no}: ${post.title}`} cls="sp-order">
         <Letterhead no={no} />
-        {/* how many blew it today, in marker on the tape that holds the order's corner */}
-        {count && <Tag text={count} small r={4} cls="sp-count" />}
+        {/* how many blew it today, in marker on the tape that holds the order's corner (on a narrow
+            post the left one: Sal sits on the bench above the right) */}
+        {count && <Tag text={count} small r={tall ? -4 : 4} cls={`sp-count${tall ? ' sp-count--l' : ''}`} />}
         <div className="order__body">
           <div className="field">
             <span className="field__label">{by ? `Ordered by u/${by}` : 'Form'}</span>
-            <h2 className="order__name" style={{ fontSize: nameSize(post.title, box.w - 24 - (d === 'm' ? drawW + 12 : 0)) }}>
+            <h2 className="order__name" style={{ fontSize: nameSize(post.title, box.w - 24 - (d === 'm' ? drawW + 12 : 0), L.family === 'tall') }}>
               {post.title}
             </h2>
           </div>

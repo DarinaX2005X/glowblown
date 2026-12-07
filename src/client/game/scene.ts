@@ -11,7 +11,7 @@ import { Caustic } from './render/caustic';
 import { Spring3, easeFlow, orientation, shotFor, solveFraming, type Shot } from './render/camera';
 import { Fx } from './render/fx';
 import { Ghost } from './render/ghost';
-import { GlassMesh, type GlassLook } from './render/glass';
+import { GlassMesh, coolCurve, type GlassLook } from './render/glass';
 import { glowChroma, glowIntensity, heatAmount } from './render/heat';
 import { LAYER_GLASS, LAYER_OVER, Pipeline } from './render/pipeline';
 import { GLASS_COLOR, createFrame, readSim, readTarget, type Target } from './render/simView';
@@ -993,7 +993,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     }
 
     // light from the hot glass onto the shop
-    const coolK = (glass.outerMat.uniforms['uCool']!.value as number) || 0;
+    const coolK = coolCurve((glass.outerMat.uniforms['uCool']!.value as number) || 0);
     const meanT = 22 + (frame.meanT - 22) * (1 - coolK);
     displayMeanT = meanT;
     glass.group.localToWorld(glassCenterW.copy(glass.center));

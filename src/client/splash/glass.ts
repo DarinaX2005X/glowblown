@@ -1,10 +1,11 @@
 // The piece in the feed post, drawn by one small shader on raw WebGL (no three.js: the post must
 // load in under a second). It is an impostor of a body of revolution: for every pixel the radius
 // along the axis comes from the profile, the normal and the length of the path through the glass
-// follow from it analytically. Cold glass refracts the baked workshop behind it, takes the tint
-// of its sort along that path, reflects the window as a long streak and the furnace on the other
-// side. Hot glass glows by the kit's heat ramp, brighter where the path through it is longer, its
-// skin cooler and redder, with one sharp glint of the window. Same rules as DESIGN "The glass".
+// follow from it analytically. The same rules as the game's glass (render/glass.ts): hot glass is a
+// glossy liquid that lights itself by the kit's heat ramp, brighter where the path through it is
+// longer, its skin cooler and redder, a thin bright line on the silhouette; cold glass is clear,
+// bends and softens the baked workshop behind it, takes the tint of its sort along the path and
+// greens at the edge. Both carry the one sharp glint of the barred window and a warm one of the furnace.
 
 import { glowColor } from '@kit/object/heat';
 import { SAMPLES, type Shape } from './profile';
@@ -58,6 +59,27 @@ vec3 bg(vec2 p){
   return texture2D(uBg, clamp(uv, vec2(0.001), vec2(0.999))).rgb;
 }
 vec3 heat(float t){ return texture2D(uLut, vec2(clamp((t - 480.0) / 820.0, 0.0, 1.0), 0.5)).rgb; }
+float hash(vec2 p){ p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float vnoise(vec2 p){
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// A window pane reflected in the surface: the view ray reflected about the normal falls inside a
+// barred rectangle around the window's direction. Screen space, y down, z toward the eye.
+float pane(vec3 n, vec3 W, vec2 size){
+  vec3 R = vec3(2.0 * n.z * n.x, 2.0 * n.z * n.y, 2.0 * n.z * n.z - 1.0);
+  if (dot(R, W) < 0.6) return 0.0;
+  vec3 wr = normalize(cross(vec3(0.0, -1.0, 0.0), W));
+  vec3 wu = cross(W, wr);
+  vec2 q = vec2(dot(R, wr), dot(R, wu)) / size;
+  float e = 0.16;
+  float inside = (1.0 - smoothstep(1.0 - e, 1.0, abs(q.x))) * (1.0 - smoothstep(1.0 - e, 1.0, abs(q.y)));
+  // one mullion and one transom: a window, not a dot
+  float bars = smoothstep(0.05, 0.13, abs(q.x)) * smoothstep(0.04, 0.11, abs(q.y + 0.12));
+  return inside * mix(0.28, 1.0, bars);
+}
+// soft shoulder: cold glass keeps its values, glints and the hot core roll off instead of clipping
+vec3 shoulder(vec3 c){ vec3 k = max(c - 0.78, 0.0); return min(c, vec3(0.78)) + 0.22 * (1.0 - exp(-k * 4.5)); }
 
 void main(){
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
@@ -71,62 +93,87 @@ void main(){
   float edge = R - abs(b);
   if (edge < -1.0 || R < 0.5) discard;
   float cover = clamp(edge + 0.5, 0.0, 1.0) * clamp(a + 0.5, 0.0, 1.0) * clamp(uLen - a + 0.5, 0.0, 1.0);
-  float du = 1.5 / ${SAMPLES - 1}.0;
-  float slope = (prof(u + du).x - prof(u - du).x) * uKr / (2.0 * du * uLen);
+  // the slope of the wall over a few samples: a neck or a waist turns the surface over a finite
+  // length, never in one sample (a one-sample slope cuts a double gourd in two)
+  float d1 = 2.0 / ${SAMPLES - 1}.0; float d2 = 4.0 / ${SAMPLES - 1}.0;
+  float sl1 = (prof(u + d1).x - prof(u - d1).x) / (2.0 * d1);
+  float sl2 = (prof(u + d2).x - prof(u - d2).x) / (2.0 * d2);
+  float slope = (sl1 * 0.5 + sl2 * 0.5) * uKr / uLen;
   float s = clamp(b / max(R, 0.001), -1.0, 1.0);
   float nz = sqrt(max(0.0, 1.0 - s * s));
   vec3 n = normalize(vec3(perp * s - uAxis * slope, nz));
+  float cosT = clamp(n.z, 0.0, 1.0);
   // path through the glass along the view ray, cm: outer chord minus the hollow inside
   float co = 2.0 * sqrt(max(R * R - b * b, 0.0));
   float Ri = max(R - T, 0.0);
   float ci = uSolid > 0.5 ? 0.0 : 2.0 * sqrt(max(Ri * Ri - b * b, 0.0));
-  float path = (co - ci) / uKr;
-  float fres = 0.04 + 0.96 * pow(1.0 - nz, 5.0);
+  float path = max(co - ci, T) / uKr;
+  float phi = asin(s) + uSpin;
+  float cord = vnoise(vec2(u * 7.0, phi * 1.7)) * 0.65 + vnoise(vec2(u * 19.0, phi * 4.0 + 3.0)) * 0.35;
+  float F = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
+  // the room in the surface: warm floor below, the cool night above
+  vec3 env = mix(vec3(0.16, 0.09, 0.06), vec3(0.34, 0.42, 0.62), clamp(-n.y * 0.7 + 0.45, 0.0, 1.0));
 
-  // ---- cold: refraction of the workshop, tint along the path, the window and the furnace reflected
-  vec2 bend = n.xy * (6.0 * uDpr + path * 2.0 * uDpr);
-  vec3 behind = uBgOk > 0.5 ? bg(p - bend) : vec3(0.05, 0.06, 0.08);
-  vec3 absorb = pow(uTint, vec3(0.18 + path * uBody * 0.9));
-  vec3 cold = behind * absorb * 0.92;
-  vec3 Lw = normalize(vec3(-0.62, -0.42, 0.66));
-  float streak = smoothstep(0.80, 0.96, dot(n, Lw));
-  float sweep = uGlint > 0.0 ? exp(-pow((u - (uGlint * 1.4 - 0.2)) * 14.0, 2.0)) * smoothstep(0.72, 0.95, dot(n, Lw)) * sin(uGlint * 3.14159) : 0.0;
-  vec3 Lf = normalize(vec3(0.75, 0.15, 0.64));
-  float warm = smoothstep(0.86, 0.99, dot(n, Lf));
-  vec3 env = mix(vec3(0.10, 0.11, 0.16), vec3(0.62, 0.70, 0.92), clamp(-n.y * 0.6 + 0.4, 0.0, 1.0));
-  cold = mix(cold, env, fres * 0.7);
-  cold += mix(uTint, vec3(0.9, 1.0, 0.97), 0.5) * pow(1.0 - nz, 3.0) * 0.7;
-  // the window's light gathered by the curve and thrown out on the far side, inside the glass
-  float focus = smoothstep(0.35, 0.95, dot(normalize(n.xy + vec2(0.0001)), normalize(vec2(0.55, 0.6)))) * smoothstep(0.15, 0.75, 1.0 - nz);
-  cold += mix(uTint, vec3(1.0), 0.35) * focus * 0.32;
-  cold += vec3(0.93, 0.96, 1.0) * streak * 0.75 + vec3(1.0) * sweep * 0.6;
-  cold += vec3(1.0, 0.66, 0.42) * warm * 0.28;
+  // ---- heat: light from inside. The core, where the path is longest, runs toward yellow-white;
+  // the skin cools first, so a grazing view (the edge) is darker and redder
+  float hot = smoothstep(560.0, 880.0, uTemp);
+  float emitAmt = (0.6 + 0.4 * (1.0 - exp(-0.8 * path))) * (0.97 + 0.06 * cord);
+  float graze = pow(1.0 - cosT, 1.4);
+  float Te = uTemp - 230.0 * graze + 150.0 * (1.0 - exp(-0.4 * path)) + (cord - 0.5) * 16.0;
+  float glowB = clamp((Te - 470.0) / 520.0, 0.0, 1.25);
+  vec3 emitC = heat(Te) * emitAmt * (0.25 + 0.95 * glowB);
+  // the far, hotter end glows a little brighter than the glass by the pipe
+  emitC *= (0.88 + 0.2 * smoothstep(0.0, 0.8, u)) * smoothstep(480.0, 600.0, Te);
+
+  // ---- what is behind, bent by the glass: the curve pulls the room in from beyond the silhouette
+  // (straight lines behind it bow), more through thick glass, softened by the far wall (four taps),
+  // tinted along the path, never to black
+  float solidity = clamp(T / max(R, 0.001), 0.0, 1.0);
+  vec2 bend = n.xy * R * (0.3 + 0.2 * solidity) + n.xy * 3.0 * uDpr;
+  float bl = (1.5 + 2.5 * solidity) * uDpr;
+  vec3 behind = vec3(0.05, 0.05, 0.07);
+  if (uBgOk > 0.5) {
+    vec2 q = p - bend;
+    behind = (bg(q + vec2(bl, 0.0)) + bg(q - vec2(bl, 0.0)) + bg(q + vec2(0.0, bl)) + bg(q - vec2(0.0, bl))) * 0.25;
+  }
+  float pathA = min(path, 1.6) + 0.25 * max(path - 1.6, 0.0);
+  vec3 absorb = exp(-pathA * (vec3(1.0) - uTint) * (0.8 + uBody * 3.5) * 0.55);
+  // the edge darker: there the light inside the wall is mostly reflected away from the eye
+  vec3 trans = behind * absorb * 1.12 * mix(1.0, 0.4, pow(1.0 - cosT, 2.0));
+  // opal: milky, light scatters inside instead of passing
+  float opal = smoothstep(0.45, 0.6, uBody);
+  trans = mix(trans, (vec3(0.30, 0.31, 0.36) + behind * 0.5) * uTint * (0.75 + 0.35 * cosT), opal * 0.8);
   // the thick base reads deeper
-  cold = mix(cold, uDeep * 0.7, smoothstep(0.93, 1.0, u) * 0.45);
+  trans = mix(trans, uDeep * behind * 1.4, smoothstep(0.93, 1.0, u) * 0.35);
+  float coverHot = clamp(emitAmt * hot * 1.2, 0.0, 0.96);
+  vec3 col = trans * (1.0 - F) * (1.0 - coverHot) + env * F * mix(1.0, 0.6, hot) + emitC;
 
-  // ---- hot: light from inside, the skin cooler, a liquid surface that still reflects
-  float glowK = clamp((uTemp - 480.0) / 300.0, 0.0, 1.0);
-  // the core, where the path through the glass is longest, runs toward yellow-white; the skin is
-  // already cooler and redder; a hollow bubble is brighter along its walls than across its middle
-  float emit = 1.0 - exp(-path * 0.7);
-  float tCore = uTemp + 170.0 * emit - 300.0 * pow(1.0 - nz, 1.4) + 60.0 * nz;
-  vec3 hot = heat(tCore) * (0.7 + 0.7 * emit);
-  // the far, hotter end of the piece glows a little brighter than the glass by the pipe
-  hot *= 0.86 + 0.24 * smoothstep(0.0, 0.8, u);
-  // a liquid surface still reflects: one sharp glint of the window and a thin bright rim
-  hot += vec3(1.0, 0.97, 0.9) * smoothstep(0.94, 0.99, dot(n, Lw)) * 0.85;
-  hot += heat(uTemp + 160.0) * pow(1.0 - nz, 5.0) * 0.45;
+  // ---- the surface: one sharp window glint (it is what makes the drop wet and the cold piece
+  // glass), a softer warm one from the furnace on the other side, a thin line on the silhouette
+  vec3 Wn = normalize(vec3(-0.5, -0.62, 0.6));
+  float glint = pane(n, Wn, vec2(0.17, 0.23));
+  col += mix(vec3(0.82, 0.9, 1.0) * 1.15, vec3(1.0, 0.97, 0.92) * 1.6, hot) * glint;
+  float glint2 = pane(vec3(-n.x, -n.y, n.z), Wn, vec2(0.32, 0.13));
+  col += vec3(1.0, 0.6, 0.3) * glint2 * mix(0.22, 0.45, hot);
+  float edgeL = pow(1.0 - cosT, 7.0);
+  col += mix(env * 0.9 + vec3(0.06, 0.08, 0.08), vec3(1.0, 0.82, 0.62) * 1.1, hot) * edgeL;
+  // cold: the edge is greener and lighter where the light runs inside the wall
+  float band = smoothstep(0.45, 0.85, 1.0 - cosT) * (1.0 - smoothstep(0.9, 0.99, 1.0 - cosT));
+  col += uTint * vec3(0.55, 1.0, 0.8) * band * 0.16 * (1.0 - hot) * (1.0 - opal);
+  // the window's light gathered by the curve and thrown out low on the far side, inside the glass
+  float focus = smoothstep(0.35, 0.95, dot(normalize(n.xy + vec2(0.0001)), normalize(vec2(0.55, 0.6)))) * smoothstep(0.15, 0.75, 1.0 - cosT);
+  col += mix(uTint, vec3(1.0), 0.35) * focus * 0.16 * (1.0 - hot);
+  // a glint that runs along the piece once it has cooled (the clink)
+  if (uGlint > 0.0) col += vec3(0.8, 0.95, 1.0) * exp(-pow((u - (uGlint * 1.4 - 0.2)) * 10.0, 2.0)) * pow(1.0 - cosT, 1.5) * sin(uGlint * 3.14159) * 1.2;
 
   // stripes of coloured glass wound on the gather: they turn with the pipe
-  vec3 col = cold;
   if (uStripes > 0.5) {
-    float phi = asin(s) + uSpin + u * 0.6;
-    float m = smoothstep(0.55, 0.8, sin(phi * uStripes)) * nz;
-    cold = mix(cold, cold * uStripeCol * 1.25 + uStripeCol * 0.08, m * 0.8);
-    hot = mix(hot, hot * vec3(0.55, 0.35, 0.3), m * 0.6);
+    float m = smoothstep(0.55, 0.8, sin((phi + u * 0.6) * uStripes)) * nz;
+    vec3 sc = uStripeCol * (0.12 + env * 1.2) + env * F;
+    col = mix(col, mix(sc, emitC * vec3(0.7, 0.45, 0.4), hot), m * 0.8);
   }
-  col = mix(cold, hot, glowK);
-  float alpha = cover * uAlpha * (uBgOk > 0.5 || glowK > 0.0 ? 1.0 : 0.55);
+  col = shoulder(col);
+  float alpha = cover * uAlpha * (uBgOk > 0.5 || hot > 0.0 ? 1.0 : 0.6);
   gl_FragColor = vec4(col * alpha, alpha);
 }`;
 
@@ -203,6 +250,8 @@ export function createGlassRenderer(canvas: HTMLCanvasElement): GlassRenderer | 
   // profile: 16-bit radius and wall per sample, normalized to the largest radius of the frame
   tex(0, SAMPLES, gl.NEAREST);
   const profBytes = new Uint8Array(SAMPLES * 4);
+  const smR = new Float32Array(SAMPLES);
+  const smT = new Float32Array(SAMPLES);
   // heat ramp of the kit, 480..1300 °C
   tex(1, 0, gl.LINEAR);
   const lut = new Uint8Array(128 * 4);
@@ -262,11 +311,19 @@ export function createGlassRenderer(canvas: HTMLCanvasElement): GlassRenderer | 
     draw(f) {
       if (lost) return;
       const s = f.shape;
+      // the profile softened once along its length ([1 2 1]): a pinched waist or a neck becomes a
+      // rounded turn of the wall, as blown glass is, instead of a crease in the surface
       let rmax = 0.01;
-      for (let i = 0; i < SAMPLES; i++) rmax = Math.max(rmax, s.r[i] ?? 0);
       for (let i = 0; i < SAMPLES; i++) {
-        const r = Math.round(((s.r[i] ?? 0) / rmax) * 65535);
-        const t = Math.round((Math.min(s.r[i] ?? 0, s.t[i] ?? 0) / rmax) * 65535);
+        const j0 = Math.max(0, i - 1);
+        const j1 = Math.min(SAMPLES - 1, i + 1);
+        smR[i] = ((s.r[j0] ?? 0) + 2 * (s.r[i] ?? 0) + (s.r[j1] ?? 0)) / 4;
+        smT[i] = ((s.t[j0] ?? 0) + 2 * (s.t[i] ?? 0) + (s.t[j1] ?? 0)) / 4;
+        rmax = Math.max(rmax, smR[i]!);
+      }
+      for (let i = 0; i < SAMPLES; i++) {
+        const r = Math.round(((smR[i] ?? 0) / rmax) * 65535);
+        const t = Math.round((Math.min(smR[i] ?? 0, smT[i] ?? 0) / rmax) * 65535);
         profBytes[i * 4] = r >> 8;
         profBytes[i * 4 + 1] = r & 255;
         profBytes[i * 4 + 2] = t >> 8;

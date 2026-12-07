@@ -334,6 +334,29 @@ function masterDraft(R: Rand, festive: boolean): Draft {
   };
 }
 
+/**
+ * The Sunday house order of ornament week: a ruby bauble with gold bands. Ruby comes out of the
+ * furnace pale and strikes red in Sal's fire, so the piece turns into a tree ornament as it is made.
+ */
+function houseBaubleDraft(R: Rand): Draft {
+  return {
+    shape: 'ornament',
+    title: 'Ruby bauble',
+    glass: 'ruby',
+    stripes: { count: R.int(2, 4), color: 'amber' },
+    casing: null,
+    program: [
+      puff(R, [3, 4], [0.6, 0.8]),
+      { do: 'fire', t: q(R.range(1.8, 2.6)) },
+      puff(R, [2, 3], [0.7, 0.9]),
+      { do: 'fire', t: q(R.range(1.4, 2.2)) },
+      puff(R, [1, 2], [0.7, 0.9]),
+    ],
+    whims: ['strike'],
+    needs: [],
+  };
+}
+
 function draftFor(theme: Theme, R: Rand, festive: boolean, alt: boolean): Draft {
   switch (theme) {
     case 'breath':
@@ -349,9 +372,10 @@ function draftFor(theme: Theme, R: Rand, festive: boolean, alt: boolean): Draft 
     case 'master':
       return masterDraft(R, festive);
     default: {
-      // Sunday without a community commission: the house order, any technique of the week, no proof needed
-      const pool: Theme[] = festive ? ['fire', 'gravity', 'spin'] : ['breath', 'fire', 'jacks', 'gravity', 'spin'];
-      const d = draftFor(R.pick(pool), R, festive, alt);
+      // Sunday without a community commission: the house order, no proof needed. In ornament week
+      // it is the shop's own red bauble, a piece no other day of that week has.
+      if (festive) return houseBaubleDraft(R);
+      const d = draftFor(R.pick<Theme>(['breath', 'fire', 'jacks', 'gravity', 'spin']), R, festive, alt);
       return { ...d, needs: [] };
     }
   }

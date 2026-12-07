@@ -15,15 +15,17 @@
   0%, 100% { opacity: 0.7; } 13% { opacity: 0.92; } 21% { opacity: 0.62; } 37% { opacity: 0.85; } 46% { opacity: 0.74; }
   58% { opacity: 1; } 66% { opacity: 0.68; } 79% { opacity: 0.88; } 90% { opacity: 0.64; }
 }
-/* the hot drop lights the pipe, the air round it and the floor below */
-.sp-glow { opacity: 0; background: radial-gradient(closest-side, rgb(255 170 90 / 0.34), rgb(255 120 50 / 0.13) 42%, transparent 78%); }
-.sp-glow::after { content: ""; position: absolute; left: 10%; right: 10%; top: 62%; height: 46%; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 150 70 / 0.38), rgb(255 110 40 / 0.12) 55%, transparent); }
+/* the hot drop warms the air round it (the baked frame already holds its light on the bench) */
+.sp-glow { opacity: 0; background: radial-gradient(closest-side, rgb(255 170 90 / 0.26), rgb(255 120 50 / 0.09) 42%, transparent 78%); }
 
-/* Sal idling, frames rendered from the 3D model, played forth and back; the crop fades into the frame */
+/* Sal idling, frames rendered from the 3D model, played forth and back. The crop holds all of him
+   inside a margin of the shop around him; only that margin fades into the same baked frame */
 .sp-sal {
   position: absolute; z-index: 1; pointer-events: none; background-repeat: no-repeat; background-position: 0 0;
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 52%, #000 64%, transparent 100%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 52%, #000 64%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 13%, #000 87%, transparent), linear-gradient(to bottom, transparent, #000 13%, #000 87%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent, #000 13%, #000 87%, transparent), linear-gradient(to bottom, transparent, #000 13%, #000 87%, transparent);
+  mask-composite: intersect;
   animation: sp-sal 3.1s steps(12, jump-none) infinite alternate;
 }
 @keyframes sp-sal { to { background-position: var(--sal-end) 0; } }
@@ -40,6 +42,7 @@
 .sp-order .order__body { grid-template-columns: minmax(0, 1fr) auto; }
 .sp-mark { display: inline-flex; }
 .sp-count { position: absolute; z-index: 3; top: -12px; right: calc(var(--s-4) * -1); max-width: 96%; }
+.sp-count--l { right: auto; left: calc(var(--s-3) * -1); }
 .sp-row { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); align-items: end; }
 .sp-row > .field { flex: 1 1 150px; }
 .sp-row .signs { flex-wrap: nowrap; gap: var(--s-2) var(--s-3); padding-left: var(--s-2); }

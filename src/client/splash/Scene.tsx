@@ -180,7 +180,8 @@ export function Scene({ layout: L, target, loop, piece, glass, stripes }: Props)
             top: L.sal.y,
             width: L.sal.w,
             height: L.sal.h,
-            backgroundImage: `url(${L.sal.src})`,
+            // his frames come after the backdrop: the first paint waits for nothing but the shop
+            backgroundImage: bgReady ? `url(${L.sal.src})` : undefined,
             backgroundSize: `${SAL_FRAMES * 100}% 100%`,
             ['--sal-end' as string]: `-${(SAL_FRAMES - 1) * L.sal.w}px`,
           }}
