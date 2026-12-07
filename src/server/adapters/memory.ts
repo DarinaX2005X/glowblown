@@ -1,8 +1,8 @@
 // In-memory platform for local development and tests. Behaves like the subset of Devvit Redis
 // in ports.ts (including TTL), records what would have been posted to Reddit.
 
-import type { PostData } from '../../shared/api';
-import type { CreatedThing, Deps, RedditPort, RequestContext, Store, Viewer, ZMember } from '../core/ports';
+import type { PostData } from '../contract-next';
+import type { CreatedThing, Deps, RedditPort, RequestContext, Store, UploadedImage, Viewer, ZMember } from '../core/ports';
 
 type Entry =
   | { kind: 'str'; value: string; expiresAt: number | null }
@@ -158,9 +158,14 @@ export function memoryStore(now: () => number = Date.now): MemoryStore {
 }
 
 export type FakeReddit = RedditPort & {
-  posts: { id: string; title: string; postData: PostData; asUser: boolean }[];
-  comments: { id: string; parentId: string; text: string; asUser: boolean }[];
+  posts: { id: string; title: string; postData: PostData; asUser: boolean; shareImageUrl: string | null }[];
+  comments: { id: string; parentId: string; text: string; asUser: boolean; imageUrl: string | null }[];
   flairs: { username: string; text: string }[];
+  uploads: { mediaId: string; mediaUrl: string; bytes: number }[];
+  /** Net votes per post id; posts without an entry count 1 (their author's own vote). Delete a post to make it vanish. */
+  scores: Map<string, number>;
+  /** Make the next call of that kind fail, to exercise the "Reddit said no" paths. */
+  failNext: { post: boolean; comment: boolean; flair: boolean; upload: boolean };
 };
 
 export function fakeReddit(): FakeReddit {
@@ -168,40 +173,69 @@ export function fakeReddit(): FakeReddit {
   const posts: FakeReddit['posts'] = [];
   const comments: FakeReddit['comments'] = [];
   const flairs: FakeReddit['flairs'] = [];
+  const uploads: FakeReddit['uploads'] = [];
+  const scores = new Map<string, number>();
+  const failNext = { post: false, comment: false, flair: false, upload: false };
   const thing = (prefix: string): CreatedThing => {
     n++;
     const id = `${prefix}_local${n}`;
     return { id, url: `http://localhost/${id}` };
   };
+  const trip = (kind: keyof typeof failNext): void => {
+    if (failNext[kind]) {
+      failNext[kind] = false;
+      throw new Error(`fake reddit refused: ${kind}`);
+    }
+  };
   return {
     posts,
     comments,
     flairs,
+    uploads,
+    scores,
+    failNext,
     async submitDailyPost({ title, postData }) {
+      trip('post');
       const t = thing('t3');
-      posts.push({ id: t.id, title, postData, asUser: false });
+      posts.push({ id: t.id, title, postData, asUser: false, shareImageUrl: null });
+      scores.set(t.id, 1);
       return t;
     },
-    async submitChallengePost({ title, postData }) {
+    async submitUserPost({ title, postData, shareImageUrl }) {
+      trip('post');
       const t = thing('t3');
-      posts.push({ id: t.id, title, postData, asUser: true });
+      posts.push({ id: t.id, title, postData, asUser: true, shareImageUrl: shareImageUrl ?? null });
+      scores.set(t.id, 1);
       return t;
     },
     async submitPinnedComment(postId, text) {
+      trip('comment');
       const t = thing('t1');
-      comments.push({ id: t.id, parentId: postId, text, asUser: false });
+      comments.push({ id: t.id, parentId: postId, text, asUser: false, imageUrl: null });
       return t.id;
     },
-    async submitUserReply(parentId, text) {
+    async submitUserReply(parentId, text, imageUrl) {
+      trip('comment');
       const t = thing('t1');
-      comments.push({ id: t.id, parentId, text, asUser: true });
+      comments.push({ id: t.id, parentId, text, asUser: true, imageUrl: imageUrl ?? null });
       return t;
     },
     async setUserFlair(username, text) {
+      trip('flair');
       flairs.push({ username, text });
     },
     async snoovatarUrl() {
       return null;
+    },
+    async postScore(postId) {
+      return scores.get(postId) ?? null;
+    },
+    async uploadImage(dataUrl): Promise<UploadedImage> {
+      trip('upload');
+      const id = `img${uploads.length + 1}`;
+      const asset = { mediaId: id, mediaUrl: `https://i.redd.it/${id}.png`, bytes: dataUrl.length };
+      uploads.push(asset);
+      return { mediaId: asset.mediaId, mediaUrl: asset.mediaUrl };
     },
   };
 }

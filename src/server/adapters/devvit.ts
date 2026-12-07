@@ -1,9 +1,9 @@
-// The real platform: Devvit's redis, reddit and per-request context.
+// The real platform: Devvit's redis, reddit, media and per-request context.
 // Only src/server/index.ts imports this file, so local development never loads @devvit/web/server.
 
-import { context, reddit, redis } from '@devvit/web/server';
+import { context, media, reddit, redis } from '@devvit/web/server';
 import { isT1, isT3 } from '@devvit/web/shared';
-import { parsePostData } from '../../shared/postdata';
+import { parsePostDataNext } from '../core/postdata';
 import type { Deps, RedditPort, RequestContext } from '../core/ports';
 
 /** Background while the iframe loads; post height comes from devvit.json ("tall"). */
@@ -12,6 +12,17 @@ const POST_STYLES = { backgroundColor: '#0E0B0AFF', backgroundColorDark: '#0E0B0
 function assertPostId(id: string): `t3_${string}` {
   if (!isT3(id)) throw new Error(`Expected a post id, got ${id}`);
   return id;
+}
+
+/** Reddit rich text (RTJSON): the score line as paragraphs, the uploaded card under it. */
+function richReply(text: string, imageUrl: string) {
+  const paragraphs = text.split('\n').filter((line) => line.length > 0);
+  return {
+    document: [
+      ...paragraphs.map((line) => ({ e: 'par', c: [{ e: 'text', t: line }] })),
+      { e: 'img', mediaUrl: imageUrl, c: 'My piece, blown in Glowblown' },
+    ],
+  };
 }
 
 const redditPort: RedditPort = {
@@ -26,14 +37,14 @@ const redditPort: RedditPort = {
     return { id: post.id, url: post.url };
   },
 
-  async submitChallengePost({ title, postData, text }) {
+  async submitUserPost({ title, postData, text, shareImageUrl }) {
     const post = await reddit.submitCustomPost({
       title,
       entry: 'default',
       postData,
       runAs: 'USER',
       userGeneratedContent: { text },
-      styles: POST_STYLES,
+      styles: shareImageUrl ? { ...POST_STYLES, shareImageUrl } : POST_STYLES,
     });
     return { id: post.id, url: post.url };
   },
@@ -44,9 +55,11 @@ const redditPort: RedditPort = {
     return comment.id;
   },
 
-  async submitUserReply(parentId, text) {
+  async submitUserReply(parentId, text, imageUrl) {
     if (!isT1(parentId)) throw new Error(`Expected a comment id, got ${parentId}`);
-    const comment = await reddit.submitComment({ id: parentId, text, runAs: 'USER' });
+    const comment = imageUrl
+      ? await reddit.submitComment({ id: parentId, richtext: richReply(text, imageUrl), runAs: 'USER' })
+      : await reddit.submitComment({ id: parentId, text, runAs: 'USER' });
     return { id: comment.id, url: comment.url };
   },
 
@@ -57,13 +70,27 @@ const redditPort: RedditPort = {
   async snoovatarUrl(username) {
     return (await reddit.getSnoovatarUrl(username)) ?? null;
   },
+
+  async postScore(postId) {
+    try {
+      const post = await reddit.getPostById(assertPostId(postId));
+      return post.removed ? null : post.score;
+    } catch {
+      return null;
+    }
+  },
+
+  async uploadImage(dataUrl) {
+    const asset = await media.upload({ url: dataUrl, type: 'image' });
+    return { mediaId: asset.mediaId, mediaUrl: asset.mediaUrl };
+  },
 };
 
 function requestContext(): RequestContext {
   return {
     postId: context.postId ?? null,
     subredditName: context.subredditName ?? null,
-    postData: parsePostData(context.postData),
+    postData: parsePostDataNext(context.postData),
     async viewer() {
       const userId = context.userId ?? null;
       if (!userId) return { userId: null, username: null };

@@ -2,7 +2,7 @@
 // (adapters/devvit.ts); locally and in tests an in-memory version (adapters/memory.ts).
 // The Store signatures are a subset of Devvit's RedisClient, so `redis` fits it directly.
 
-import type { PostData } from '../../shared/api';
+import type { PostData } from '../contract-next';
 
 export type ZMember = { member: string; score: number };
 
@@ -42,17 +42,26 @@ export type RequestContext = {
 
 export type CreatedThing = { id: string; url: string };
 
+export type UploadedImage = { mediaId: string; mediaUrl: string };
+
 export type RedditPort = {
   /** Daily post from the app account. */
   submitDailyPost(input: { title: string; postData: PostData; textFallback: string }): Promise<CreatedThing>;
-  /** Challenge post from the player's account (runAs USER, userGeneratedContent set). */
-  submitChallengePost(input: { title: string; postData: PostData; text: string }): Promise<CreatedThing>;
+  /**
+   * Challenge or commission post from the player's account (runAs USER, userGeneratedContent set).
+   * `shareImageUrl` is the preview card shown when the post is shared.
+   */
+  submitUserPost(input: { title: string; postData: PostData; text: string; shareImageUrl?: string }): Promise<CreatedThing>;
   /** App comment on the post, distinguished and stickied. Returns its id. */
   submitPinnedComment(postId: string, text: string): Promise<string>;
-  /** Reply from the player's account (runAs USER). */
-  submitUserReply(parentId: string, text: string): Promise<CreatedThing>;
+  /** Reply from the player's account (runAs USER); `imageUrl` is an uploaded card shown under the text. */
+  submitUserReply(parentId: string, text: string, imageUrl?: string): Promise<CreatedThing>;
   setUserFlair(username: string, text: string): Promise<void>;
   snoovatarUrl(username: string): Promise<string | null>;
+  /** Net votes of a post, or null if it is gone, removed or Reddit could not say. */
+  postScore(postId: string): Promise<number | null>;
+  /** Uploads a card (data URL) through media.upload. */
+  uploadImage(dataUrl: string): Promise<UploadedImage>;
 };
 
 export type Deps = {

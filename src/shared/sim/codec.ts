@@ -8,7 +8,7 @@ import {
   GestureLogError,
   MAX_EVENTS,
   MAX_TICKS,
-  RING_COUNT,
+  PROFILE_SAMPLES,
   type Field,
   type GestureLog,
   type QuantProfile,
@@ -57,12 +57,15 @@ function base64ToBytes(b64: string): Uint8Array {
   return out;
 }
 
-/** 64 radii then 64 thicknesses as bytes, base64: 172 characters. Used in post data. */
+const PROFILE_BYTES = 1 + PROFILE_SAMPLES * 2;
+
+/** Length byte, then 64 radii, then 64 wall thicknesses, base64: 172 characters. Used in post data. */
 export function encodeProfile(p: QuantProfile): string {
-  const bytes = new Uint8Array(RING_COUNT * 2);
-  for (let i = 0; i < RING_COUNT; i++) {
-    bytes[i] = p.r[i] ?? 0;
-    bytes[RING_COUNT + i] = p.h[i] ?? 0;
+  const bytes = new Uint8Array(PROFILE_BYTES);
+  bytes[0] = p.len;
+  for (let i = 0; i < PROFILE_SAMPLES; i++) {
+    bytes[1 + i] = p.r[i] ?? 0;
+    bytes[1 + PROFILE_SAMPLES + i] = p.h[i] ?? 0;
   }
   return bytesToBase64(bytes);
 }
@@ -75,11 +78,21 @@ export function decodeProfile(b64: unknown): QuantProfile | null {
   } catch {
     return null;
   }
-  if (bytes.length !== RING_COUNT * 2) return null;
+  if (bytes.length !== PROFILE_BYTES) return null;
   return {
-    r: Array.from(bytes.subarray(0, RING_COUNT)),
-    h: Array.from(bytes.subarray(RING_COUNT)),
+    len: bytes[0]!,
+    r: Array.from(bytes.subarray(1, 1 + PROFILE_SAMPLES)),
+    h: Array.from(bytes.subarray(1 + PROFILE_SAMPLES)),
   };
+}
+
+/** Checks a profile that arrived as JSON (stored orders, API bodies). */
+export function isQuantProfile(p: unknown): p is QuantProfile {
+  if (!p || typeof p !== 'object') return false;
+  const q = p as Record<string, unknown>;
+  const bytes = (a: unknown) =>
+    Array.isArray(a) && a.length === PROFILE_SAMPLES && a.every((v) => isInt(v) && v >= 0 && v <= 255);
+  return isInt(q.len) && q.len >= 0 && q.len <= 255 && bytes(q.r) && bytes(q.h);
 }
 
 export function quantize(value: number, max: number): number {
@@ -91,6 +104,7 @@ export function quantize(value: number, max: number): number {
 export function quantizeField(field: Field, value: number): number {
   const [lo, hi] = FIELD_RANGE[field];
   if (field === 'jacks' && value < 0) return -1;
+  if (hi === 1) return value > 0 ? 1 : 0;
   const q = Math.round(value);
   return q < lo ? lo : q > hi ? hi : q;
 }

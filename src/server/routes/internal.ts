@@ -3,7 +3,8 @@
 
 import { Hono } from 'hono';
 import type { OnPostDeleteRequest, TriggerResponse, UiResponse } from '@devvit/web/shared';
-import { addDays, isDayKey, isPlayableDay, todayKey } from '../../shared/day';
+import { addDays, isDayKey, isPlayableDay, todayKey, weekday } from '../../shared/day';
+import { pickCommission } from '../core/commissions';
 import { cleanupPost, dailyTick, ensureDailyPost, type EnsureResult } from '../core/posts';
 import type { Deps } from '../core/ports';
 
@@ -68,6 +69,40 @@ export function createInternal(deps: Deps): Hono {
     } catch (error) {
       console.error('[form] date post failed', error);
       return c.json<UiResponse>({ showToast: 'Could not create the post. Check the app logs.' });
+    }
+  });
+
+  internal.post('/menu/pick-commission', async (c) => {
+    const today = todayKey(deps.now());
+    const nextSunday = addDays(today, (6 - weekday(today) + 7) % 7);
+    return c.json<UiResponse>({
+      showForm: {
+        name: 'pickCommissionForm',
+        form: {
+          title: 'Serve a community order',
+          description:
+            'Puts a player\'s order on a Sunday instead of the one the votes chose. Do it before that day\'s post exists.',
+          fields: [
+            { type: 'string', name: 'day', label: 'Sunday (YYYY-MM-DD, UTC)', required: true },
+            { type: 'string', name: 'post', label: 'Link of the community order post', required: true },
+          ],
+          acceptLabel: 'Serve it',
+        },
+        data: { day: nextSunday },
+      },
+    });
+  });
+
+  internal.post('/form/pick-commission', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { day?: unknown; post?: unknown } | null;
+    const day = typeof body?.day === 'string' ? body.day.trim() : '';
+    const post = typeof body?.post === 'string' ? body.post : '';
+    if (!isDayKey(day)) return c.json<UiResponse>({ showToast: 'Write the date as YYYY-MM-DD.' });
+    try {
+      return c.json<UiResponse>({ showToast: await pickCommission(deps, day, post) });
+    } catch (error) {
+      console.error('[form] pick commission failed', error);
+      return c.json<UiResponse>({ showToast: 'Could not set the order. Check the app logs.' });
     }
   });
 

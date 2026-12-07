@@ -1,28 +1,34 @@
-// Posts and comments: the daily post (idempotent), challenge posts, score comments, flair,
-// and cleanup when a post is deleted.
+// Posts and comments: the daily post (idempotent), challenge posts with their ghost, score comments
+// under the pinned Workshop talk, flair, and cleanup when a post is deleted.
 
-import type { ChallengeResponse, CommentResponse, FlairResponse } from '../../shared/api';
-import { addDays, todayKey, type DayKey } from '../../shared/day';
-import { challengePostData, dailyPostData, postDataSize, POST_DATA_MAX_BYTES } from '../../shared/postdata';
-import { TICK_HZ } from '../../shared/sim';
+import type { ChallengeResponse, CommentResponse, PieceSummary } from '../../shared/api';
+import { addDays, dayNumber, todayKey, weekday, type DayKey } from '../../shared/day';
+import { challengePostData } from '../../shared/postdata';
+import type { GestureLog } from '../../shared/sim';
+import type { CommentPreviewResponse, FlairResponse } from '../contract-next';
+import { cleanupCommission } from './commissions';
 import { Failure } from './errors';
-import { getOrder, getPiece, shelf, type StoredPiece } from './game';
-import { K, TTL_SEC } from './keys';
+import { getPiece, shelf, throttle, type AnswerRecord, type StoredPiece } from './game';
+import { requireUser } from './guards';
+import { K, TTL_SEC, expiry } from './keys';
+import { ownedImage } from './media';
+import { getDayOrder, getOrder } from './orders';
+import { LOCK_STALE_MS, pinnedComment, tryPin } from './pin';
+import { dailyPostDataFor, postDataSize, POST_DATA_MAX_BYTES } from './postdata';
 import type { CreatedThing, Deps, Viewer } from './ports';
-
-/** A lock older than this is considered abandoned (the request that took it died). */
-const LOCK_STALE_MS = 120_000;
+import type { ResolvedPost } from './post-scope';
+import {
+  challengeBody,
+  challengeTitle,
+  dailyFallback,
+  dailyTitle,
+  flairLabel,
+  flairRank,
+  scoreText,
+  talkPrompt,
+} from './text';
 
 export type EnsureResult = { status: 'created' | 'exists' | 'busy'; postId: string | null; url: string | null; day: DayKey };
-
-function stars(n: number): string {
-  return '★'.repeat(n) + '☆'.repeat(Math.max(0, 3 - n));
-}
-
-function clock(ticks: number): string {
-  const s = Math.round(ticks / TICK_HZ);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
 
 /**
  * Creates the post of `day` unless it already exists. Safe to call from the hourly cron, the
@@ -38,16 +44,17 @@ export async function ensureDailyPost(deps: Deps, day: DayKey): Promise<EnsureRe
   const won = await store.hSetNX(key, 'lock', String(now));
   if (won !== 1) return { status: 'busy', postId: null, url: null, day };
   let post: CreatedThing;
+  let by: string | null = null;
   try {
-    const order = await getOrder(deps, day);
-    const postData = dailyPostData(order);
+    const dayOrder = await getDayOrder(deps, day);
+    const order = dayOrder.order;
+    by = dayOrder.by?.username ?? null;
+    const postData = dailyPostDataFor(order, by);
     if (postDataSize(postData) > POST_DATA_MAX_BYTES) throw new Error('post data over 2 KB');
     post = await deps.reddit.submitDailyPost({
-      title: `Gaffer #${order.dayNumber} · ${order.title}`,
+      title: dailyTitle(order, by),
       postData,
-      textFallback:
-        `Today's order: ${order.title} in ${order.glass} glass. ` +
-        'Open this post in the Reddit app or on the new Reddit site to play.',
+      textFallback: dailyFallback(order, by),
     });
   } catch (error) {
     await store.hDel(key, ['lock']);
@@ -57,20 +64,20 @@ export async function ensureDailyPost(deps: Deps, day: DayKey): Promise<EnsureRe
   await store.expire(key, TTL_SEC);
   await store.hSet(K.post(post.id), { kind: 'daily', day });
   await store.expire(K.post(post.id), TTL_SEC);
+  await tryPin(deps, post.id, talkPrompt(day, by, 'daily'));
   return { status: 'created', postId: post.id, url: post.url, day };
 }
 
-/** Cron body: today's post plus tomorrow's order warmed in the cache. */
+/**
+ * Cron body: today's post plus tomorrow's order warmed in the cache. A Sunday is left alone until
+ * it begins, because the vote for it stays open until then.
+ */
 export async function dailyTick(deps: Deps): Promise<EnsureResult> {
   const today = todayKey(deps.now());
   const result = await ensureDailyPost(deps, today);
-  await getOrder(deps, addDays(today, 1));
+  const tomorrow = addDays(today, 1);
+  if (weekday(tomorrow) !== 6) await getOrder(deps, tomorrow);
   return result;
-}
-
-function requireUser(viewer: Viewer): { userId: string; username: string } {
-  if (!viewer.userId || !viewer.username) throw new Failure('not_logged_in', 'Log in to Reddit to do this.');
-  return { userId: viewer.userId, username: viewer.username };
 }
 
 async function requirePiece(deps: Deps, day: DayKey, userId: string): Promise<StoredPiece> {
@@ -79,7 +86,19 @@ async function requirePiece(deps: Deps, day: DayKey, userId: string): Promise<St
   return piece;
 }
 
-export async function createChallenge(deps: Deps, viewer: Viewer, day: DayKey): Promise<ChallengeResponse> {
+export type StoredGhost = {
+  userId: string;
+  username: string;
+  log: GestureLog;
+  score: number;
+  matchPm: number;
+  timeTicks: number;
+  reheats: number;
+  outcome: PieceSummary['outcome'];
+  stars: number;
+};
+
+export async function createChallenge(deps: Deps, viewer: Viewer, day: DayKey, imageUrl: unknown): Promise<ChallengeResponse> {
   const { userId, username } = requireUser(viewer);
   const piece = await requirePiece(deps, day, userId);
   const already = await deps.store.hGet(K.challenged(userId), day);
@@ -87,72 +106,121 @@ export async function createChallenge(deps: Deps, viewer: Viewer, day: DayKey): 
     const [postId, url] = already.split(' ');
     if (postId && url) return { ok: true, postId, url };
   }
+  const image = await ownedImage(deps, viewer, imageUrl);
   const order = await getOrder(deps, day);
+  const rawLog = await deps.store.get(K.log(day, userId));
   const postData = challengePostData(order, username, piece);
-  const title =
-    `I blew a ${order.title.toLowerCase()} ${stars(piece.stars)} ${Math.round(piece.matchPm / 10)}% · ` +
-    `Can you blow a better one? · Gaffer #${order.dayNumber}`;
   let post: CreatedThing;
   try {
-    post = await deps.reddit.submitChallengePost({ title, postData, text: title });
+    post = await deps.reddit.submitUserPost({
+      title: challengeTitle(order, piece),
+      postData,
+      text: challengeBody(order, piece),
+      ...(image ? { shareImageUrl: image } : {}),
+    });
   } catch (error) {
     console.error('[challenge] submit failed', error);
     throw new Failure('not_allowed', 'Reddit did not let the app post for you. Nothing was posted.');
   }
-  await deps.store.hSet(K.challenged(userId), { [day]: `${post.id} ${post.url}` });
-  await deps.store.expire(K.challenged(userId), TTL_SEC);
-  await deps.store.hSet(K.post(post.id), { kind: 'challenge', day, from: userId });
-  await deps.store.expire(K.post(post.id), TTL_SEC);
+  const { store } = deps;
+  await store.hSet(K.challenged(userId), { [day]: `${post.id} ${post.url}` });
+  await store.expire(K.challenged(userId), TTL_SEC);
+  await store.hSet(K.post(post.id), { kind: 'challenge', day, from: userId });
+  await store.expire(K.post(post.id), TTL_SEC);
+  if (rawLog) {
+    // The rival's run as it was when posted: the ghost the challenged player races against.
+    const ghost: StoredGhost = {
+      userId,
+      username,
+      log: JSON.parse(rawLog) as GestureLog,
+      score: piece.score,
+      matchPm: piece.matchPm,
+      timeTicks: piece.timeTicks,
+      reheats: piece.reheats,
+      outcome: piece.outcome,
+      stars: piece.stars,
+    };
+    await store.set(K.ghost(post.id), JSON.stringify(ghost), { expiration: expiry(deps.now()) });
+  }
+  await tryPin(deps, post.id, talkPrompt(day, null, 'challenge', username));
   return { ok: true, postId: post.id, url: post.url };
 }
 
-const PIN_TEXT =
-  'Scores of this post live in replies to this comment. ' +
-  'Players add theirs with the “Comment my score” button after a piece.';
+/** The pinned comment's prompt for a post, written before the first score comment if the pin is missing. */
+export function promptFor(post: ResolvedPost, by: string | null): string {
+  if (post.kind === 'commission') return talkPrompt(post.day, post.rec.by, 'commission');
+  if (post.kind === 'challenge') {
+    const from = post.data?.kind === 'challenge' ? post.data.from.username : undefined;
+    return talkPrompt(post.day, null, 'challenge', from);
+  }
+  return talkPrompt(post.day, by, 'daily');
+}
 
-async function pinnedComment(deps: Deps, postId: string): Promise<string> {
-  const { store } = deps;
-  const key = K.pin(postId);
-  const now = deps.now();
-  const existing = await store.hGetAll(key);
-  if (existing.commentId) return existing.commentId;
-  if (existing.lock && now - Number(existing.lock) > LOCK_STALE_MS) await store.hDel(key, ['lock']);
-  if ((await store.hSetNX(key, 'lock', String(now))) !== 1) {
-    throw new Failure('rate_limited', 'The score thread is being set up. Try again in a moment.');
+/** The piece a player answers a post with: the day's best, or the best answer to a commission. */
+export async function pieceFor(deps: Deps, viewer: { userId: string }, post: ResolvedPost, day: DayKey): Promise<PieceSummary> {
+  const piece = await findPiece(deps, viewer.userId, post, day);
+  if (!piece) throw new Failure('no_attempt', 'Finish a piece first.');
+  return piece;
+}
+
+export async function findPiece(deps: Deps, userId: string, post: ResolvedPost, day: DayKey): Promise<PieceSummary | null> {
+  if (post.kind === 'commission') {
+    const raw = await deps.store.get(K.answer(post.postId, userId));
+    if (!raw) return null;
+    const a = JSON.parse(raw) as AnswerRecord;
+    return {
+      day: post.rec.order.day,
+      dayNumber: dayNumber(post.rec.order.day),
+      shape: post.rec.order.shape,
+      title: post.rec.order.title,
+      outcome: a.outcome,
+      stars: a.stars,
+      score: a.score,
+      matchPm: a.matchPm,
+      wallPm: a.wallPm,
+      timeTicks: a.timeTicks,
+      reheats: a.reheats,
+      profile: a.profile,
+      at: a.at,
+    };
   }
-  try {
-    const id = await deps.reddit.submitPinnedComment(postId, PIN_TEXT);
-    await store.hSet(key, { commentId: id });
-    await store.expire(key, TTL_SEC);
-    return id;
-  } catch (error) {
-    await store.hDel(key, ['lock']);
-    throw error;
-  }
+  const stored = await getPiece(deps, day, userId);
+  if (!stored) return null;
+  const { username: _username, ...piece } = stored;
+  return piece;
+}
+
+/** Exactly the text a score comment would carry, for the preview sheet. */
+export async function commentPreview(deps: Deps, viewer: Viewer, post: ResolvedPost, day: DayKey): Promise<CommentPreviewResponse> {
+  const { userId } = requireUser(viewer);
+  const by = (await getDayOrder(deps, post.day)).by?.username ?? null;
+  const piece = await pieceFor(deps, { userId }, post, day);
+  return { ok: true, text: scoreText(piece), prompt: promptFor(post, by) };
 }
 
 export async function commentScore(
   deps: Deps,
   viewer: Viewer,
-  postId: string | null,
-  day: DayKey
+  post: ResolvedPost,
+  day: DayKey,
+  imageUrl: unknown
 ): Promise<CommentResponse> {
   const { userId } = requireUser(viewer);
-  if (!postId) throw new Failure('bad_request', 'Open a Gaffer post to comment.');
-  const piece = await requirePiece(deps, day, userId);
+  if (!post.postId) throw new Failure('bad_request', 'Open a Glowblown post to comment.');
+  const postId = post.postId;
+  const piece = await pieceFor(deps, { userId }, post, day);
   const done = await deps.store.hGet(K.commented(postId), userId);
   if (done) {
     const [commentId, url] = done.split(' ');
     if (commentId && url) return { ok: true, commentId, url };
   }
-  const parent = await pinnedComment(deps, postId);
-  const text =
-    `Gaffer #${piece.dayNumber} · ${piece.title}: ${Math.round(piece.matchPm / 10)}% match ${stars(piece.stars)}, ` +
-    `${piece.reheats} reheat${piece.reheats === 1 ? '' : 's'}, ${clock(piece.timeTicks)}` +
-    (piece.outcome === 'intact' ? '' : ` (${piece.outcome})`);
+  await throttle(deps, 'comment', viewer, 3000, 'Easy on the bench. Try again in a few seconds.');
+  const image = await ownedImage(deps, viewer, imageUrl);
+  const by = (await getDayOrder(deps, post.day)).by?.username ?? null;
+  const parent = await pinnedComment(deps, postId, promptFor(post, by));
   let reply: CreatedThing;
   try {
-    reply = await deps.reddit.submitUserReply(parent, text);
+    reply = await deps.reddit.submitUserReply(parent, scoreText(piece), image);
   } catch (error) {
     console.error('[comment] submit failed', error);
     throw new Failure('not_allowed', 'Reddit did not let the app comment for you. Nothing was posted.');
@@ -162,24 +230,28 @@ export async function commentScore(
   return { ok: true, commentId: reply.id, url: reply.url };
 }
 
-export function flairText(intactDays: number): string {
-  if (intactDays >= 10) return 'Master Gaffer';
-  if (intactDays >= 3) return 'Gaffer';
-  return 'Apprentice';
-}
+export { flairRank };
 
 export async function setFlair(deps: Deps, viewer: Viewer): Promise<FlairResponse> {
   const { userId, username } = requireUser(viewer);
   const pieces = await shelf(deps, userId);
   if (pieces.length === 0) throw new Failure('no_attempt', 'Finish a piece first.');
-  const text = flairText(pieces.filter((p) => p.outcome === 'intact').length);
+  const whole = pieces.filter((p) => p.outcome === 'intact').length;
+  const text = flairLabel(whole);
   try {
     await deps.reddit.setUserFlair(username, text);
   } catch (error) {
     console.error('[flair] failed', error);
     throw new Failure('not_allowed', 'This community does not allow the app to set flair.');
   }
-  return { ok: true, text };
+  return { ok: true, text, rank: flairRank(whole), pieces: whole };
+}
+
+/** Every key scoped to a post: its answers and their records. Called with the ids read before deleting. */
+async function dropAnswers(deps: Deps, postId: string): Promise<void> {
+  const answered = await deps.store.zRange(K.answers(postId), 0, -1, { by: 'rank' });
+  if (answered.length > 0) await deps.store.del(...answered.map((m) => K.answer(postId, m.member)));
+  await deps.store.del(K.answers(postId), K.postStats(postId));
 }
 
 /** onPostDelete: drop everything scoped to the post. Per-user pieces expire with their TTL. */
@@ -192,6 +264,9 @@ export async function cleanupPost(deps: Deps, postId: string): Promise<void> {
   }
   if (meta.kind === 'challenge' && meta.from && meta.day) {
     await store.hDel(K.challenged(meta.from), [meta.day]);
+    await store.del(K.ghost(postId));
   }
-  await store.del(K.post(postId), K.pin(postId), K.commented(postId), K.answers(postId));
+  if (meta.kind === 'commission' && meta.cid) await cleanupCommission(deps, meta.cid);
+  await dropAnswers(deps, postId);
+  await store.del(K.post(postId), K.pin(postId), K.commented(postId));
 }
