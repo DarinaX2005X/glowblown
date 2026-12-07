@@ -592,11 +592,20 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   /** Where the finished piece stands: upright on the sill, mouth up. */
   function sillPose(): THREE.Matrix4 {
     const base = ws.sillPoint(new THREE.Vector3());
-    // local +x (along the pipe, toward the closed end) points down; the closed end rests on the sill
-    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -1, 0));
+    // the piece stands mouth up on its closed end. A piece that sagged is not straight: the line
+    // from the mouth to the tip (with the sag) is what stands vertical, so it does not lean
+    const last = glass.pz.length - 1;
+    const mouth = new THREE.Vector3(glass.pz[0]!, glass.py[0]!, glass.px[0]!);
+    const tip = new THREE.Vector3(glass.pz[last]!, glass.py[last]!, glass.px[last]!);
+    const along = tip.clone().sub(mouth);
+    if (along.lengthSq() < 1e-6) along.set(1, 0, 0);
+    along.normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(along, new THREE.Vector3(0, -1, 0));
     const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), shot.yaw + 0.4);
     q.premultiply(turn);
-    const p = base.clone().add(new THREE.Vector3(0, glass.length, 0));
+    // the tip touches the sill
+    const tipW = tip.clone().applyQuaternion(q);
+    const p = base.clone().sub(tipW);
     return new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1));
   }
 
@@ -694,6 +703,10 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     mA.premultiply(camera.matrixWorld);
     mA.decompose(sillPiece.position, sillPiece.quaternion, sillPiece.scale);
     if (sill.t >= 1) {
+      camera.position.copy(sill.toCam);
+      camera.quaternion.copy(sill.toQ);
+      camera.updateMatrixWorld(true);
+      sillPose().decompose(sillPiece.position, sillPiece.quaternion, sillPiece.scale);
       const done = sill.resolve;
       sill = null;
       done();
@@ -793,7 +806,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     if (onSill || sill) {
       const sp = ws.sillPoint(tmp2);
       const along = tmp.set(Math.cos(shot.yaw), 0, -Math.sin(shot.yaw));
-      sp.add(new THREE.Vector3(Math.sin(shot.yaw), 0, Math.cos(shot.yaw)).multiplyScalar(glass.maxR + 3)).setY(sp.y + 0.05);
+      sp.add(new THREE.Vector3(Math.sin(shot.yaw), 0, Math.cos(shot.yaw)).multiplyScalar(glass.maxR * 0.45)).setY(sp.y + 0.05);
       caustic.set(sp, along, glass.maxR * 2.2, glass.maxR * 1.4, sill ? cold * sill.t : cold, look.tint, time);
     } else if (glass.group.visible && attached) {
       tmp2.set(glassCenterW.x + 4, tableTop + 0.05, glassCenterW.z + 5);
