@@ -2,17 +2,37 @@
 // code keeps importing the real module and still runs on http://localhost without Reddit.
 // Implements the subset the app uses; add a function here when the app starts using a new one.
 
-import { localScene } from '../../shared/localScene';
+// The post and the player come from the local dev server (src/server/local/scene.ts), which also
+// seeds a few rivals and the posts the page may open. The page's query picks them:
+//   ?day=YYYY-MM-DD  ?post=daily|challenge|commission|sunday  ?user=anon|<name>  ?crowd=0..4
 
-const scene = localScene(window.location.search);
+type SceneAnswer = {
+  day: string;
+  kind: 'daily' | 'challenge' | 'commission';
+  postId: string;
+  postData: unknown;
+  userId: string | null;
+  username: string | null;
+};
+
+/** Synchronous on purpose: `context` is a plain object that the app reads at import time, as on Reddit. */
+function loadScene(): SceneAnswer {
+  const request = new XMLHttpRequest();
+  request.open('GET', `/api/_local/scene${window.location.search}`, false);
+  request.send();
+  if (request.status !== 200) throw new Error(`Local scene failed (${request.status}). See the dev server log.`);
+  return JSON.parse(request.responseText) as SceneAnswer;
+}
+
+const scene = loadScene();
 
 export const context = {
   postId: scene.postId,
   postData: scene.postData,
   userId: scene.userId ?? undefined,
   username: scene.username ?? undefined,
-  subredditName: 'gaffer_local',
-  appName: 'gaffer',
+  subredditName: 'glowblown_local',
+  appName: 'glowblown',
 };
 
 function banner(text: string): void {

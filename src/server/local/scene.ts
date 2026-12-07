@@ -79,6 +79,12 @@ export function createScenes(world: LocalWorld) {
     return memoryDeps(() => ({ postId: null, postData: null, viewer }), { store: world.store, reddit: world.reddit, now: world.now });
   }
 
+  /** Seeding is not a player in a hurry: forget the pauses the rate limits keep per player. */
+  async function resting(viewer: Viewer): Promise<void> {
+    if (!viewer.userId) return;
+    await world.store.del(K.rate(viewer.userId), K.rateOp('commission', viewer.userId));
+  }
+
   /** Rivals already seeded per day, so two scenes of one day do not play the same names twice. */
   const played = new Map<DayKey, number>();
 
@@ -91,6 +97,7 @@ export function createScenes(world: LocalWorld) {
       const rival = viewerFor(RIVALS[i] as string);
       const log = logs[i % logs.length] as GestureLog;
       try {
+        await resting(rival);
         await submitAttempt(depsAs(rival), rival, { kind: 'day', day, challengePostId: null }, { log, client: { score: 0, hash: '' } });
       } catch (error) {
         console.warn(`[local] could not seed ${rival.username}:`, error instanceof Error ? error.message : error);
@@ -115,6 +122,7 @@ export function createScenes(world: LocalWorld) {
 
     if (kind === 'sunday') {
       // The week's winner: the rival's commission becomes the order of that Sunday.
+      await resting(author);
       const made = await createCommission(authorDeps, author, { day: sceneDay });
       await world.store.set(K.pick(sceneDay), made.cid, { expiration: expiry(world.now()) });
       await world.store.del(K.order(sceneDay));
@@ -125,6 +133,7 @@ export function createScenes(world: LocalWorld) {
       return { day, kind: 'challenge', postId: post.id, postData: post.postData };
     }
     if (kind === 'commission') {
+      await resting(author);
       const made = await createCommission(authorDeps, author, { day });
       const post = postOf(made.postId);
       return { day: post.postData.day, kind: 'commission', postId: post.id, postData: post.postData };

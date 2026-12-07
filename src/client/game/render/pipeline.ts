@@ -24,7 +24,11 @@ export class Pipeline {
   private readonly copyMat = fsMat(`uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }`, { t: { value: null } });
   private readonly brightMat = fsMat(
     `uniform sampler2D t; uniform float uTh; varying vec2 vUv;
-     void main(){ vec3 c = texture2D(t, vUv).rgb; float l = max(c.r, max(c.g, c.b));
+     void main(){ vec3 c = texture2D(t, vUv).rgb;
+     // one bad pixel (inf or NaN from a too bright light) must not spread through the blur
+     if (!(c.r == c.r && c.g == c.g && c.b == c.b)) c = vec3(0.0);
+     c = min(c, vec3(60.0));
+     float l = max(c.r, max(c.g, c.b));
      float k = smoothstep(uTh, uTh * 2.4, l); gl_FragColor = vec4(c * k, 1.0); }`,
     { t: { value: null }, uTh: { value: 1.0 } }
   );
@@ -60,7 +64,9 @@ export class Pipeline {
         uv += m * (vec2(vnoise(p), vnoise(p + 17.3)) - 0.5) * 0.011;
       }
       vec3 c = texture2D(tMain, uv).rgb;
-      vec3 b = texture2D(tB1, uv).rgb * 0.45 + texture2D(tB2, uv).rgb * 0.7 + texture2D(tB3, uv).rgb * 0.95;
+      if (!(c.r == c.r && c.g == c.g && c.b == c.b)) c = vec3(0.0);
+      c = min(c, vec3(200.0));
+      vec3 b =texture2D(tB1, uv).rgb * 0.45 + texture2D(tB2, uv).rgb * 0.7 + texture2D(tB3, uv).rgb * 0.95;
       c += b * uBloom;
       c += uFlash * vec3(1.0, 0.75, 0.5);
       c = aces(c * uExposure);

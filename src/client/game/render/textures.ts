@@ -44,8 +44,8 @@ export function brickTexture(seed = 11): THREE.CanvasTexture {
       const x = col * bw + off;
       const y = row * bh;
       const l = 30 + r() * 16;
-      const hue = 10 + r() * 16;
-      g.fillStyle = `hsl(${hue}, ${30 + r() * 20}%, ${l}%)`;
+      const hue = 12 + r() * 14;
+      g.fillStyle = `hsl(${hue}, ${18 + r() * 16}%, ${l}%)`;
       g.fillRect(x + 2, y + 2, bw - 4, bh - 4);
       // a lighter top edge: each brick catches the light a little
       g.fillStyle = 'rgba(255,220,190,0.06)';

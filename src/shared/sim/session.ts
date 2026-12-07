@@ -1,7 +1,7 @@
 // Live session and plain replay of a log. Shared by the client, the server and the master bot.
 
 import { quantizeField } from './codec';
-import { applyChange, initialState, N, NB, pieceLength, stepTick, type SimState } from './kernel';
+import { applyChange, initialState, N, NB, P as KP, pieceLength, stepTick, type SimState } from './kernel';
 import { evaluate, liveFit } from './score';
 import {
   FIELD_INDEX,
@@ -35,6 +35,48 @@ export function runLog(order: OrderPhysics, log: Pick<GestureLog, 'ev' | 'endTic
     stepTick(s);
   }
   return { state: s, result: evaluate(order, s) };
+}
+
+/**
+ * A recorded attempt played back tick by tick next to the player (ghost race, "Watch" the master).
+ * Same physics as the live session; events are recorded so Sal and the sound can react to it.
+ */
+export type Ghost = {
+  step(): void;
+  done(): boolean;
+  view(): SimView;
+  drain(): SimEvent[];
+  readonly state: SimState;
+};
+
+export function createGhost(order: OrderPhysics, log: Pick<GestureLog, 'ev' | 'endTick'>): Ghost {
+  const s = initialState(order);
+  s.record = true;
+  const view = createView();
+  const ev = log.ev;
+  let k = 0;
+  return {
+    state: s,
+    step() {
+      if (s.outcome || s.tick >= log.endTick) return;
+      while (k < ev.length && ev[k]! <= s.tick) {
+        applyChange(s, ev[k + 1]!, ev[k + 2]!);
+        k += 3;
+      }
+      stepTick(s);
+    },
+    done() {
+      return s.outcome !== null || s.tick >= log.endTick;
+    },
+    view() {
+      return fillView(s, view);
+    },
+    drain() {
+      const out = s.events;
+      s.events = [];
+      return out;
+    },
+  };
 }
 
 /** Live play on the client. The render loop calls step() at TICK_HZ through an accumulator. */
@@ -144,10 +186,11 @@ export function fillView(s: SimState, v: SimView = createView()): SimView {
   v.marver.r = s.marverR;
   v.maxT = maxT;
   v.minT = minT;
-  // the wall sings from 1.8x the burst thickness down to bursting, only under pressure
+  // the wall sings from 1.8x the burst thickness down to bursting, only under breath or a fast spin
   const hb = s.phys.hBurst;
   const thin = (1.8 * hb - hmin) / (0.8 * hb);
-  v.thin = s.P > 0.05 ? (thin < 0 ? 0 : thin > 1 ? 1 : thin) : 0;
+  const loaded = s.P > 0.05 || s.omega > KP.SPIN_FREE || -s.omega > KP.SPIN_FREE;
+  v.thin = loaded ? (thin < 0 ? 0 : thin > 1 ? 1 : thin) : 0;
   const sag = off / (s.phys.dropK * (s.z[tip]! + 1.5));
   v.sag = sag > 1 ? 1 : sag;
   v.growth = s.growth;

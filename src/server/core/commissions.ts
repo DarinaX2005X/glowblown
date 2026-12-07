@@ -3,7 +3,7 @@
 // intact piece whose silhouette is the target. The best commission of the week becomes Sunday's order
 // (orders.ts); this file creates them, lists the week's contest and removes them with their post.
 
-import { todayKey, weekday, type DayKey } from '../../shared/day';
+import { isDayKey, todayKey, weekday, type DayKey } from '../../shared/day';
 import {
   decodeLog,
   freeBlowOrder,
@@ -11,7 +11,6 @@ import {
   replay,
   SIM_VERSION,
   type GestureLog,
-  type QuantProfile,
 } from '../../shared/sim';
 import type {
   CommissionInfo,
@@ -31,20 +30,13 @@ import { Failure } from './errors';
 import { checkPlayable, throttle } from './game';
 import { requireUser } from './guards';
 import { expiry, K, TTL_SEC } from './keys';
-import { ownedImage } from './media';
+import { ownedImage, silhouetteCard } from './media';
 import { dropOrder, getOrder } from './orders';
-import { tryPin } from './pin';
+import { LOCK_STALE_MS, tryPin } from './pin';
 import { commissionPostData } from './postdata';
 import type { CreatedThing, Deps, Viewer } from './ports';
 import { commissionBody, commissionTitle, talkPrompt } from './text';
 import { rankWeek } from './weekly';
-
-/** A piece smaller than this is not an order: it would be a blob nobody can aim at. */
-function worthOrdering(profile: QuantProfile): boolean {
-  // The pipe end alone is about r = 21 (1 cm of 12 cm over 255): a real piece rises well above it.
-  const wide = profile.r.filter((v) => v > 30).length;
-  return wide >= 6 && Math.max(...profile.r) >= 45;
-}
 
 function decodeSourceLog(raw: unknown, day: DayKey): GestureLog {
   let log: GestureLog;
@@ -81,52 +73,45 @@ export async function createCommission(deps: Deps, viewer: Viewer, body: unknown
   const { userId, username } = requireUser(viewer);
   const req = (body ?? {}) as Partial<CommissionRequest>;
   const day = req.day;
-  if (typeof day !== 'string') throw new Failure('bad_request', 'Say which day the piece was blown on.');
+  if (!isDayKey(day)) throw new Failure('bad_request', 'Say which day the piece was blown on.');
   checkPlayable(deps, day);
   const { store } = deps;
   const now = deps.now();
   const cid = commissionId(day, userId);
+  const mapping = K.commissioned(userId);
 
-  // One commission per piece. The mapping doubles as the lock against a double tap.
-  const won = await store.hSetNX(K.commissioned(userId), day, cid);
-  if (won !== 1) {
-    const existing = await loadCommission(store, cid);
-    if (existing?.postId && existing.url) {
-      return { ok: true, cid, postId: existing.postId, url: existing.url, title: commissionTitle(existing.order, username), created: false };
+  // One commission per piece. The mapping is the lock against a double tap ("pending <ms>") until
+  // the post exists, and then names the commission.
+  if ((await store.hSetNX(mapping, day, `pending ${now}`)) !== 1) {
+    const current = (await store.hGet(mapping, day)) ?? '';
+    if (current.startsWith('pending')) {
+      if (now - Number(current.slice(8)) < LOCK_STALE_MS) {
+        throw new Failure('rate_limited', 'This order is being posted. Try again in a moment.');
+      }
+    } else {
+      const existing = await loadCommission(store, current);
+      if (existing?.postId && existing.url) {
+        return { ok: true, cid: existing.cid, postId: existing.postId, url: existing.url, title: commissionTitle(existing.order, username), created: false };
+      }
     }
-    if (!existing) {
-      // A mapping without a record is what a crash leaves behind: reclaim it.
-      await store.hDel(K.commissioned(userId), [day]);
-    }
-    throw new Failure('rate_limited', 'This order is being posted. Try again in a moment.');
+    // A lock of a request that died, or a record that expired: take the piece over.
+    await store.hSet(mapping, { [day]: `pending ${now}` });
   }
-  await store.expire(K.commissioned(userId), TTL_SEC);
+  await store.expire(mapping, TTL_SEC);
 
   let rec: StoredCommission | null = null;
   try {
+    // The cheap checks come first so that a mistake does not use up the player's pause.
+    const free = req.log !== undefined && req.log !== null;
+    const log = await sourceLog(deps, userId, day, req.log);
     await throttle(deps, 'commission', viewer, 5000, 'Easy on the bench. Try again in a few seconds.');
     // A Free blow is played against the day's free-blow order, a stored attempt against the day's order.
-    const free = req.log !== undefined && req.log !== null;
-    const [srcOrder, log] = await Promise.all([
-      free ? Promise.resolve(freeBlowOrder(day)) : getOrder(deps, day),
-      sourceLog(deps, userId, day, req.log),
-    ]);
-    const piece = replay(srcOrder, log);
-    if (piece.outcome !== 'intact') {
-      throw new Failure('bad_request', 'Only a piece that survived cooling can be an order.');
-    }
-    if (!worthOrdering(piece.profile)) throw new Failure('bad_request', 'That piece is too small to be an order.');
-
+    const srcOrder = free ? freeBlowOrder(day) : await getOrder(deps, day);
     const postDay = todayKey(now);
-    const order = buildCommissionOrder(srcOrder, log, piece.profile, username, postDay);
+    // The simulation proves the piece: it must replay to a whole piece of a sane size.
+    const order = buildCommissionOrder(srcOrder, log, username, postDay);
     const masterResult = replay(order, order.master);
     if (masterResult.outcome !== 'intact') throw new Failure('server', 'The order could not be proven. Try again.');
-    order.par = {
-      score: masterResult.score,
-      timeTicks: masterResult.timeTicks,
-      reheats: masterResult.reheats,
-      matchPm: masterResult.matchPm,
-    };
 
     rec = {
       cid,
@@ -142,7 +127,7 @@ export async function createCommission(deps: Deps, viewer: Viewer, body: unknown
     };
     await writeRecord(deps, rec);
 
-    const image = await ownedImage(deps, viewer, req.image);
+    const image = (await ownedImage(deps, viewer, req.image)) ?? (await silhouetteCard(deps, order.target, order.glass));
     let post: CreatedThing;
     try {
       post = await deps.reddit.submitUserPost({
@@ -158,6 +143,7 @@ export async function createCommission(deps: Deps, viewer: Viewer, body: unknown
     rec.postId = post.id;
     rec.url = post.url;
     await writeRecord(deps, rec);
+    await store.hSet(mapping, { [day]: cid });
     await store.hSet(K.post(post.id), { kind: 'commission', day: postDay, cid, from: userId });
     await store.expire(K.post(post.id), TTL_SEC);
     await store.zAdd(K.commWeek(rec.sunday), { member: cid, score: now });
@@ -167,7 +153,7 @@ export async function createCommission(deps: Deps, viewer: Viewer, body: unknown
   } catch (error) {
     // Nothing was posted: free the piece so the player can try again. Once the post exists the
     // commission stays, whatever went wrong after it.
-    if (!rec) await store.hDel(K.commissioned(userId), [day]);
+    if (!rec) await store.hDel(mapping, [day]);
     else if (!rec.postId) await dropRecord(deps, rec);
     throw error;
   }

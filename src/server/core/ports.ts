@@ -46,7 +46,12 @@ export type UploadedImage = { mediaId: string; mediaUrl: string };
 
 export type RedditPort = {
   /** Daily post from the app account. */
-  submitDailyPost(input: { title: string; postData: PostData; textFallback: string }): Promise<CreatedThing>;
+  submitDailyPost(input: {
+    title: string;
+    postData: PostData;
+    textFallback: string;
+    shareImageUrl?: string;
+  }): Promise<CreatedThing>;
   /**
    * Challenge or commission post from the player's account (runAs USER, userGeneratedContent set).
    * `shareImageUrl` is the preview card shown when the post is shared.

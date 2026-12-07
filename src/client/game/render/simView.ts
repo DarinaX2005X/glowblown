@@ -1,59 +1,42 @@
-// The one place that knows how the simulation stores its state. Everything else in the renderer
-// reads a GlassFrame in scene units: centimetres along and across the pipe, degrees Celsius.
-// When the simulation's contract changes, only this file follows it.
+// The one place that knows how the simulation hands out its state (SimView, shared/sim/types.ts).
+// Everything else in the renderer reads a GlassFrame: centimetres, degrees Celsius, radians,
+// in float32 arrays it owns (the view's arrays are reused by the simulation every tick).
 
-import {
-  PROFILE_MAX_RADIUS,
-  RING_COUNT,
-  type Order,
-  type Outcome,
-  type SimState,
-} from '../../../shared/sim';
+import { decodeTarget, type ColorKey, type Order, type Outcome, type SimView } from '../../../shared/sim';
 
 export const MAX_RINGS = 96;
 
 export type GlassFrame = {
   /** Number of rings in use. Ring 0 sits at the pipe, the last ring is the closed far end. */
   n: number;
-  /** Axial position of each ring, cm from the pipe tip. */
   z: Float32Array;
-  /** Outer radius, cm. */
   r: Float32Array;
-  /** Wall thickness, cm. */
   h: Float32Array;
-  /** Temperature, °C. */
   T: Float32Array;
-  /** Sag offset in the turning glass frame, cm. */
   sx: Float32Array;
   sy: Float32Array;
-  /** Twist of the colour canes on each ring, radians (0 when the glass has no canes). */
   twist: Float32Array;
-  /** Gold ruby strike dose 0..1 per ring (0 when not ruby). */
   dose: Float32Array;
-  /** Pipe turn, radians. */
   angle: number;
-  /** Spin speed, rad/s. */
   spin: number;
-  /** Pipe tilt, radians, + is tip down. */
   tilt: number;
-  /** Breath pressure 0..1. */
   pressure: number;
-  /** Jacks bite: axial position cm and whether the jaws are on the glass. */
   jacksOn: boolean;
   jacksZ: number;
+  jacksR: number;
   marver: boolean;
-  /** Heat source on the glass (Sal's fire), 0..1. */
   fire: number;
+  contact: number;
   outcome: Outcome | null;
-  /** Ring where a failure happened (burst, crack, break-off); -1 when unknown. */
   failAt: number;
   tick: number;
-  /** Mass-weighted mean temperature, °C. */
+  /** Volume-weighted mean temperature, °C. */
   meanT: number;
+  maxT: number;
   maxR: number;
   length: number;
-  /** Sideways sag of the far end relative to its length, 0..1. */
   sag: number;
+  thin: number;
 };
 
 export function createFrame(): GlassFrame {
@@ -74,112 +57,89 @@ export function createFrame(): GlassFrame {
     pressure: 0,
     jacksOn: false,
     jacksZ: 0,
+    jacksR: 0,
     marver: false,
     fire: 0,
+    contact: 0,
     outcome: null,
     failAt: -1,
     tick: 0,
     meanT: 25,
+    maxT: 25,
     maxR: 0,
     length: 0,
     sag: 0,
+    thin: 0,
   };
 }
 
-// --- the scaffold's placeholder model (src/shared/sim/kernel.ts): metres, kelvin, even ring step.
-const STUB_RING_STEP_CM = 0.4;
-const K = 273.15;
-const MAX_TILT_RAD = 0.55;
-
-type Loose = Record<string, unknown>;
-
-function arr(s: Loose, key: string): ArrayLike<number> | null {
-  const v = s[key];
-  return v && typeof v === 'object' && 'length' in (v as object) ? (v as ArrayLike<number>) : null;
-}
-function num(s: Loose, key: string, d = 0): number {
-  const v = s[key];
-  return typeof v === 'number' ? v : d;
-}
-
-/** Reads the simulation state into scene units. */
-export function readSim(state: SimState, f: GlassFrame): GlassFrame {
-  const s = state as unknown as Loose;
-  const r = arr(s, 'r');
-  const h = arr(s, 'h');
-  const T = arr(s, 'T');
-  const n = Math.min(MAX_RINGS, r ? r.length : 0);
-  const zArr = arr(s, 'z');
-  const sx = arr(s, 'sx');
-  const sy = arr(s, 'sy');
-  const twist = arr(s, 'twist');
-  const dose = arr(s, 'dose');
-  // Units: the placeholder keeps metres and kelvin. A model in cm/°C (like the prototype) has radii
-  // above half a centimetre; its temperatures are already Celsius.
-  let rMax = 0;
-  if (r) for (let i = 0; i < n; i++) rMax = Math.max(rMax, r[i]!);
-  const metres = rMax < 0.5;
-  const L = metres ? 100 : 1;
-  const tOff = metres ? -K : 0;
+/** Copies the simulation's view into the frame. */
+export function readSim(v: SimView, f: GlassFrame): GlassFrame {
+  const n = Math.min(MAX_RINGS, v.r.length);
   f.n = n;
   let tSum = 0;
   let wSum = 0;
-  let maxR = 0;
   for (let i = 0; i < n; i++) {
-    f.z[i] = zArr ? zArr[i]! * L : i * STUB_RING_STEP_CM;
-    const ri = r ? r[i]! * L : 0;
-    f.r[i] = ri;
-    const hi = h ? h[Math.min(i, h.length - 1)]! * L : 0.3;
-    f.h[i] = hi;
-    const ti = T ? T[Math.min(i, T.length - 1)]! + tOff : 25;
-    f.T[i] = ti;
-    f.sx[i] = sx ? sx[i]! * L : 0;
-    f.sy[i] = sy ? sy[i]! * L : 0;
-    f.twist[i] = twist ? twist[i]! : 0;
-    f.dose[i] = dose ? dose[i]! : 0;
-    const w = ri * hi + 1e-4;
-    tSum += ti * w;
-    wSum += w;
-    if (ri > maxR) maxR = ri;
+    f.z[i] = v.z[i]!;
+    f.r[i] = v.r[i]!;
+    f.h[i] = v.h[i]!;
+    f.T[i] = v.T[i]!;
+    f.sx[i] = v.sagX[i]!;
+    f.sy[i] = v.sagY[i]!;
+    f.twist[i] = v.twist[i]!;
+    f.dose[i] = v.strike[i]!;
+    if (i > 0) {
+      const w = (v.r[i]! + v.r[i - 1]!) * (v.h[i]! + 1e-3) * Math.max(0.05, v.z[i]! - v.z[i - 1]!);
+      tSum += v.T[i]! * w;
+      wSum += w;
+    }
   }
-  f.meanT = wSum > 0 ? tSum / wSum : 25;
-  f.maxR = maxR;
-  f.length = n > 0 ? f.z[n - 1]! : 0;
-  const c = (s['c'] ?? {}) as Loose;
-  f.angle = num(s, 'angle', num(s, 'theta'));
-  f.spin = num(s, 'omega');
-  const tiltRaw = num(c, 'tilt', 0);
-  f.tilt = (tiltRaw / 100) * MAX_TILT_RAD;
-  f.pressure = Math.max(0, Math.min(1, num(s, 'pressure', num(s, 'P'))));
-  const jacks = num(c, 'jacks', -1);
-  f.jacksOn = jacks >= 0;
-  f.jacksZ = jacks >= 0 ? jacks / 10 : 0;
-  f.marver = num(c, 'marver') === 1;
-  f.fire = Math.max(num(c, 'furnace'), num(c, 'fire'));
-  f.outcome = (s['outcome'] as Outcome | null | undefined) ?? null;
-  f.failAt = num(s, 'failAt', -1);
-  f.tick = num(s, 'tick');
-  const last = n - 1;
-  if (last > 0 && f.length > 0) {
-    const d = Math.hypot(f.sx[last]!, f.sy[last]!);
-    f.sag = Math.min(1, d / Math.max(2, f.length * 0.5));
-  } else f.sag = 0;
+  f.meanT = wSum > 0 ? tSum / wSum : n > 0 ? v.T[0]! : 25;
+  f.maxT = v.maxT;
+  f.maxR = v.maxR;
+  f.length = v.length;
+  f.angle = v.angle;
+  f.spin = v.omega;
+  f.tilt = v.tilt;
+  f.pressure = v.pressure;
+  f.jacksOn = v.jacks.on;
+  f.jacksZ = v.jacks.z;
+  f.jacksR = v.jacks.r;
+  f.marver = v.marver.on;
+  f.fire = v.fire;
+  f.contact = v.contact;
+  f.outcome = v.outcome;
+  f.failAt = v.failAt;
+  f.tick = v.tick;
+  f.sag = v.sag;
+  f.thin = v.thin;
   return f;
 }
 
-/** The order's silhouette in scene units, on the same rings as the simulation. */
-export function readTarget(order: Order): { z: Float32Array; r: Float32Array; n: number; length: number; maxR: number } {
-  const q = order.target.r;
-  const n = Math.min(MAX_RINGS, q.length || RING_COUNT);
+export type Target = { z: Float32Array; r: Float32Array; n: number; length: number; maxR: number };
+
+/** The order's silhouette in scene units. */
+export function readTarget(order: Order): Target {
+  const t = decodeTarget(order.target);
+  const n = Math.min(MAX_RINGS, t.r.length);
   const z = new Float32Array(n);
   const r = new Float32Array(n);
-  const tz = (order as unknown as Loose)['targetZ'];
-  const zq = Array.isArray(tz) ? (tz as number[]) : null;
   let maxR = 0;
   for (let i = 0; i < n; i++) {
-    z[i] = zq ? zq[i]! : i * STUB_RING_STEP_CM;
-    r[i] = ((q[i] ?? 0) / 255) * PROFILE_MAX_RADIUS * 100;
+    z[i] = t.z[i]!;
+    r[i] = t.r[i]!;
     if (r[i]! > maxR) maxR = r[i]!;
   }
-  return { z, r, n, length: n > 0 ? z[n - 1]! : 0, maxR };
+  return { z, r, n, length: t.length, maxR };
 }
+
+/** Glass colours (kit GLASS, sRGB). Opal is not in the kit yet: a milky near-white. */
+export const GLASS_COLOR: Record<ColorKey, string> = {
+  clear: '#cdeee2',
+  sea: '#7fd8b8',
+  cobalt: '#6f93ff',
+  amber: '#f2a646',
+  ruby: '#ff5d78',
+  smoke: '#aeb4bf',
+  opal: '#e8ece6',
+};

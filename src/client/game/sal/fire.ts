@@ -337,7 +337,7 @@ export class Fire {
     const flick = 0.82 + 0.12 * Math.sin(this.time * 37) + 0.08 * Math.sin(this.time * 23 + 1.1);
     this.light.intensity = this.lightMax * L * flick;
     if (this.light.parent && this.group.parent) {
-      this.tmp.copy(to).addScaledVector(this.dir, -glassR * 1.4);
+      this.tmp.copy(to).addScaledVector(this.dir, -glassR * 1.15);
       this.group.parent.localToWorld(this.tmp);
       this.light.parent.worldToLocal(this.tmp);
       this.light.position.copy(this.tmp);

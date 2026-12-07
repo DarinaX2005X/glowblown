@@ -1,145 +1,207 @@
-// Expanded view: the workshop. PLACEHOLDER controls (buttons) prove the path
-// init -> live session -> log -> server replay -> result card -> social actions.
-// The workshop builder replaces controls and screens; keeps the session/loop/api contracts.
+// Expanded view: the workshop. A new player first blows the apprentice ball with Sal's help (not
+// sent, not counted), then today's order. A returning player goes straight to the order.
+// Attempt path: first touch starts the clock -> play -> Finish -> the log goes to the server while
+// the glass cools -> the piece on the sill with the server's verdict -> Blow again at once.
 
 import '../index.css';
+import '@kit/tokens.css';
+import '@kit/base.css';
+import '@kit/components.css';
+import './hud/hud.css';
 
-import { StrictMode, useCallback, useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { showToast } from '@devvit/web/client';
-import type { AttemptResponse, InitResponse } from '../../shared/api';
-import { createSession, type Field, type Session } from '../../shared/sim';
+import type { InitResponse } from '../../shared/api';
+import { apprenticeOrder, type Order, type Session } from '../../shared/sim';
+import { workshopAudio } from '../audio';
 import { api, isError } from '../lib/api';
 import { withConsent } from '../lib/userAction';
-import { runLoop, type Loop } from './loop';
-import { createGovernor, initialTier } from './quality';
-import type { Scene } from './scene';
+import { apprenticeDone, clearLive, loadLive, markApprenticeDone, seenTechniques } from './input/persist';
+import { Hud } from './hud/Hud';
+import { Result, type Sent } from './hud/Result';
+import { Workshop as WorkshopLoop, type FastEls, type HudSnap, type Mode } from './loop';
 
-type Phase =
-  | { kind: 'loading' }
-  | { kind: 'failed'; message: string }
-  | { kind: 'playing' }
-  | { kind: 'scoring' }
-  | { kind: 'result'; res: AttemptResponse };
+type Shown = { order: Order; mode: Mode; session: Session; sent: Sent };
 
 function Workshop() {
-  const [init, setInit] = useState<InitResponse | null>(null);
-  const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const canvas = useRef<HTMLCanvasElement>(null);
-  const session = useRef<Session | null>(null);
-  const scene = useRef<Scene | null>(null);
-  const loop = useRef<Loop | null>(null);
+  const layer = useRef<HTMLDivElement>(null);
+  const ws = useRef<WorkshopLoop | null>(null);
+  const sentFor = useRef(new WeakSet<Session>());
+  const [init, setInit] = useState<InitResponse | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [snap, setSnap] = useState<HudSnap | null>(null);
+  const [order, setOrder] = useState<Order | null>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const muted = useSyncExternalStore(workshopAudio.subscribeMuted, () => workshopAudio.muted);
+  const seenKey = `${snap?.stage}:${snap?.armed}:${snap?.hint?.kind}`;
+  const seen = useMemo(() => (seenKey ? seenTechniques() : new Set<string>()), [seenKey]);
+
+  const send = useCallback(async (session: Session, attemptOrder: Order) => {
+    const local = session.result();
+    setShown({ order: attemptOrder, mode: 'order', session, sent: { state: 'sending' } });
+    let res = await api.attempt({ log: session.log(), client: { score: local.score, hash: local.hash } });
+    // the server takes one attempt per player every few seconds; a fast Blow again waits once
+    if (isError(res) && res.error.code === 'rate_limited') {
+      await new Promise((r) => setTimeout(r, 3200));
+      res = await api.attempt({ log: session.log(), client: { score: local.score, hash: local.hash } });
+    }
+    const sent: Sent = isError(res) ? { state: 'failed', message: res.error.message } : { state: 'ok', res };
+    if (!isError(res)) clearLive();
+    setShown((cur) => (cur && cur.session === session ? { ...cur, sent } : cur));
+  }, []);
+
+  const begin = useCallback((o: Order, mode: Mode) => {
+    setShown(null);
+    setOrder(o);
+    ws.current?.start(o, mode);
+  }, []);
 
   useEffect(() => {
-    void api.init().then((r) => {
-      if (isError(r)) setPhase({ kind: 'failed', message: r.error.message });
-      else setInit(r);
+    let alive = true;
+    const boot = async () => {
+      const r = await api.init();
+      if (!alive) return;
+      if (isError(r)) {
+        setFailure(r.error.message);
+        return;
+      }
+      setInit(r);
+      if (!canvas.current || !layer.current) return;
+      const loop = new WorkshopLoop(canvas.current, layer.current, {
+        onSnap: (s) => setSnap(s),
+        onEnded: (session, mode) => {
+          if (mode === 'apprentice') {
+            markApprenticeDone();
+            setShown({ order: session.order, mode, session, sent: { state: 'local' } });
+            return;
+          }
+          if (sentFor.current.has(session)) return;
+          sentFor.current.add(session);
+          void send(session, session.order);
+        },
+        onSettled: () => setSnap((s) => (s ? { ...s, stage: 'done' } : s)),
+      });
+      ws.current = loop;
+      // test scripts read the live attempt through this handle (local development only)
+      if (location.hostname === 'localhost') (window as unknown as { wk?: WorkshopLoop }).wk = loop;
+      await loop.init();
+      if (!alive) return;
+      const live = loadLive(r.day);
+      if (live) {
+        setOrder(r.order);
+        loop.start(r.order, 'order', live);
+        return;
+      }
+      const newcomer = !r.me.best && r.me.playedDays === 0 && !apprenticeDone();
+      const first = newcomer ? tryApprentice(r) : null;
+      if (first) begin(first, 'apprentice');
+      else begin(r.order, 'order');
+    };
+    void boot().catch((e: unknown) => {
+      console.error('[workshop]', e);
+      if (alive) setFailure('The workshop could not start on this device. Reload the post to try again.');
     });
     return () => {
-      loop.current?.stop();
-      scene.current?.dispose();
+      alive = false;
+      ws.current?.dispose();
+      ws.current = null;
     };
+  }, [begin, send]);
+
+  const bind = useCallback((els: FastEls) => ws.current?.bindFast(els), []);
+  const finish = useCallback(() => ws.current?.finish(), []);
+  const mute = useCallback(() => {
+    workshopAudio.unlock();
+    workshopAudio.toggleMute();
   }, []);
 
-  const finish = useCallback(async (s: Session) => {
-    setPhase({ kind: 'scoring' });
-    const local = s.result();
-    const res = await api.attempt({ log: s.log(), client: { score: local.score, hash: local.hash } });
-    if (isError(res)) setPhase({ kind: 'failed', message: res.error.message });
-    else setPhase({ kind: 'result', res });
-  }, []);
-
-  const start = useCallback(async () => {
-    if (!init || !canvas.current) return;
-    loop.current?.stop();
-    const s = createSession(init.order);
-    session.current = s;
-    if (!scene.current) {
-      const { createScene } = await import('./scene');
-      scene.current = createScene(canvas.current, 'medium');
+  const again = useCallback(() => {
+    if (!shown) return;
+    if (shown.mode === 'apprentice') {
+      const next = init ? tryApprentice(init) : null;
+      if (next) begin(next, 'apprentice');
+      return;
     }
-    const tier = initialTier(scene.current.gl);
-    scene.current.setTier(tier);
-    const governor = createGovernor(tier);
-    setPhase({ kind: 'playing' });
-    loop.current = runLoop(
-      s,
-      (frameMs) => {
-        const lower = governor.sample(frameMs);
-        if (lower) scene.current?.setTier(lower);
-        scene.current?.render(s.state);
-      },
-      () => void finish(s)
-    );
-  }, [init, finish]);
+    begin(shown.order, 'order');
+  }, [shown, init, begin]);
 
-  const set = (field: Field, value: number) => session.current?.set(field, value);
+  const today = useCallback(() => {
+    if (init) begin(init.order, 'order');
+  }, [init, begin]);
+
+  const resend = useCallback(() => {
+    if (shown && shown.mode === 'order') void send(shown.session, shown.order);
+  }, [shown, send]);
+
+  const social = useCallback(
+    (kind: 'challenge' | 'comment') => (e: React.MouseEvent) => {
+      if (!init) return;
+      const done = (r: { ok: boolean; error?: { message: string } } | null, said: string) => {
+        if (!r) return;
+        showToast(r.ok ? said : (r.error?.message ?? 'Nothing was posted.'));
+      };
+      if (kind === 'challenge') void withConsent(e.nativeEvent, () => api.challenge(init.day)).then((r) => done(r, 'Challenge posted from your account.'));
+      else void withConsent(e.nativeEvent, () => api.comment(init.day)).then((r) => done(r, 'Your piece is in the comments.'));
+    },
+    [init]
+  );
+
+  const resultOpen = shown !== null && snap?.stage === 'done';
 
   return (
-    <main className="expanded" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-      <canvas ref={canvas} style={{ flex: 1, width: '100%', minHeight: 0 }} />
-      <section style={{ padding: 12, display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
-        {phase.kind === 'loading' && <p>{init ? 'Ready.' : 'Lighting the furnace…'}</p>}
-        {phase.kind === 'failed' && <p role="alert">{phase.message}</p>}
-        {init && (phase.kind === 'loading' || phase.kind === 'failed') && (
-          <button className="primary" onClick={() => void start()}>
-            Start: {init.order.title}
+    <main className={`expanded wk scene-host${resultOpen ? ' has-result' : ''}`}>
+      <canvas ref={canvas} className="wk-canvas" />
+      <div ref={layer} className="wk-touch" />
+      {snap && order && !resultOpen && (
+        <Hud snap={snap} order={order} seen={seen} muted={muted} onFinish={finish} onMute={mute} bind={bind} />
+      )}
+      {resultOpen && shown && (
+        <Result
+          apprentice={shown.mode === 'apprentice'}
+          order={shown.order}
+          local={shown.session.result()}
+          sent={shown.sent}
+          me={init?.me ?? null}
+          onAgain={again}
+          onToday={today}
+          onResend={resend}
+          onChallenge={social('challenge')}
+          onComment={social('comment')}
+        />
+      )}
+      {!snap && !failure && (
+        <p className="t-label q2 wk-wait" aria-live="polite">
+          Lighting the furnace
+        </p>
+      )}
+      {failure && (
+        <div className="wk-wait wk-wait--failed" role="alert">
+          <p className="t-label">{failure}</p>
+          <button type="button" className="btn btn--steel" onClick={() => location.reload()}>
+            <span>Reload</span>
           </button>
-        )}
-        {phase.kind === 'playing' && (
-          <>
-            <button onClick={() => set('flick', 160)}>Spin</button>
-            <button onPointerDown={() => set('blow', 255)} onPointerUp={() => set('blow', 0)}>
-              Hold to blow
-            </button>
-            <button onClick={() => set('furnace', session.current?.state.c.furnace ? 0 : 1)}>Furnace</button>
-            <button className="primary" onClick={() => set('done', 1)}>
-              Finish
-            </button>
-          </>
-        )}
-        {phase.kind === 'scoring' && <p>Annealing…</p>}
-        {phase.kind === 'result' && init && (
-          <>
-            <p style={{ width: '100%', textAlign: 'center' }}>
-              {phase.res.result.outcome} · {Math.round(phase.res.result.matchPm / 10)}% match · {phase.res.result.stars}★
-              {phase.res.rank ? ` · #${phase.res.rank} of ${phase.res.players}` : ''}
-            </p>
-            <button className="primary" onClick={() => void start()}>
-              Blow again
-            </button>
-            {init.me.loggedIn && (
-              <>
-                <button
-                  onClick={(e) =>
-                    void withConsent(e.nativeEvent, () => api.challenge(init.day)).then((r) => {
-                      if (r) showToast(isError(r) ? r.error.message : 'Challenge posted from your account.');
-                    })
-                  }
-                >
-                  Challenge
-                </button>
-                <button
-                  onClick={(e) =>
-                    void withConsent(e.nativeEvent, () => api.comment(init.day)).then((r) => {
-                      if (r) showToast(isError(r) ? r.error.message : 'Score commented from your account.');
-                    })
-                  }
-                >
-                  Comment my score
-                </button>
-              </>
-            )}
-          </>
-        )}
-      </section>
+        </div>
+      )}
     </main>
   );
 }
 
-const root = document.getElementById('root');
-if (root) {
-  createRoot(root).render(
+/** The forgiving first ball, if the sim offers one today. */
+function tryApprentice(init: InitResponse): Order | null {
+  try {
+    return apprenticeOrder(init.day);
+  } catch {
+    return null;
+  }
+}
+
+// a hot reload in development re-runs this module: keep one root, so one WebGL context
+const host = document.getElementById('root') as (HTMLElement & { wkRoot?: Root }) | null;
+if (host) {
+  host.wkRoot ??= createRoot(host);
+  host.wkRoot.render(
     <StrictMode>
       <Workshop />
     </StrictMode>

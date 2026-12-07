@@ -20,6 +20,7 @@ export async function pinnedComment(deps: Deps, postId: string, prompt: string):
   if ((await store.hSetNX(key, 'lock', String(now))) !== 1) {
     throw new Failure('rate_limited', 'The workshop talk is being set up. Try again in a moment.');
   }
+  await store.expire(key, TTL_SEC);
   try {
     const id = await deps.reddit.submitPinnedComment(postId, pinText(prompt));
     await store.hSet(key, { commentId: id });

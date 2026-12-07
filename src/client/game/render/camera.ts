@@ -23,8 +23,8 @@ export type Shot = {
 export function shotFor(aspect: number): Shot {
   if (aspect < 0.8) {
     return {
-      yaw: THREE.MathUtils.degToRad(36),
-      pitch: THREE.MathUtils.degToRad(25),
+      yaw: THREE.MathUtils.degToRad(28),
+      pitch: THREE.MathUtils.degToRad(23),
       fov: 40,
       at: new THREE.Vector2(0.0, 0.36),
       box: new THREE.Vector2(0.84, 0.34),
@@ -32,16 +32,16 @@ export function shotFor(aspect: number): Shot {
   }
   if (aspect < 1.25) {
     return {
-      yaw: THREE.MathUtils.degToRad(32),
-      pitch: THREE.MathUtils.degToRad(23),
+      yaw: THREE.MathUtils.degToRad(26),
+      pitch: THREE.MathUtils.degToRad(22),
       fov: 36,
       at: new THREE.Vector2(-0.06, 0.24),
       box: new THREE.Vector2(0.62, 0.5),
     };
   }
   return {
-    yaw: THREE.MathUtils.degToRad(29),
-    pitch: THREE.MathUtils.degToRad(21),
+    yaw: THREE.MathUtils.degToRad(25),
+    pitch: THREE.MathUtils.degToRad(20),
     fov: 32,
     at: new THREE.Vector2(-0.14, 0.12),
     box: new THREE.Vector2(0.48, 0.56),
@@ -76,16 +76,24 @@ export function solveFraming(
   const tanH = tanV * cam.aspect;
   // ray through the screen point where the centre must sit
   const dir = new THREE.Vector3(shot.at.x * tanH, shot.at.y * tanV, -1).normalize().applyQuaternion(tmpQ);
+  const inv = tmpQ.clone().invert();
   let lo = 1;
-  let hi = 4000;
-  for (let it = 0; it < 28; it++) {
+  let hi = 3000;
+  for (let it = 0; it < 30; it++) {
     const d = (lo + hi) / 2;
     cam.position.copy(center).addScaledVector(dir, -d);
-    cam.updateMatrixWorld(true);
     let fits = true;
     for (const c of corners) {
-      tmpV.copy(c).project(cam);
-      if (tmpV.z > 1 || Math.abs(tmpV.x - shot.at.x) > shot.box.x || Math.abs(tmpV.y - shot.at.y) > shot.box.y) {
+      // into camera space and onto the screen by hand: no near/far planes to break monotonicity
+      tmpV.copy(c).sub(cam.position).applyQuaternion(inv);
+      const depth = -tmpV.z;
+      if (depth < 1) {
+        fits = false;
+        break;
+      }
+      const x = tmpV.x / depth / tanH;
+      const y = tmpV.y / depth / tanV;
+      if (Math.abs(x - shot.at.x) > shot.box.x || Math.abs(y - shot.at.y) > shot.box.y) {
         fits = false;
         break;
       }

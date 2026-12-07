@@ -103,9 +103,53 @@ export function matchProfiles(piece: QuantProfile, target: QuantProfile): number
     acc += (lo + 0.35) / (hi + 0.35);
     n++;
   }
-  // sharpen: 0.8 raw is a mediocre piece
-  const m = (acc / n - 0.4) / 0.6;
+  // sharpen: 0.8 raw is a mediocre piece (0.6 after sharpening), a missing waist or neck shows
+  const m = (acc / n - 0.5) / 0.5;
   return Math.round(1000 * clamp(m, 0, 1));
+}
+
+/**
+ * How much of the order's solid the piece fills, minus what it spills: intersection over union
+ * of the two bodies of revolution, permille. Starts around 300–500 for a fresh gather, rises as
+ * the piece takes the shape, falls again when it is overblown or drawn too long.
+ */
+export function fillProfiles(piece: QuantProfile, target: QuantProfile): number {
+  const Lt = (target.len * PROFILE_MAX_LENGTH) / 255;
+  if (Lt <= MOIL) return 0;
+  const Lp = (piece.len * PROFILE_MAX_LENGTH) / 255;
+  const L = Lp > Lt ? Lp : Lt;
+  const K = Math.ceil(L / STEP);
+  let inter = 0;
+  let union = 0;
+  for (let k = Math.round(MOIL / STEP); k <= K; k++) {
+    const z = k * STEP;
+    const rt = profileRadiusAt(target, z);
+    const rp = profileRadiusAt(piece, z);
+    const lo = rt < rp ? rt : rp;
+    const hi = rt < rp ? rp : rt;
+    inter += lo * lo;
+    union += hi * hi;
+  }
+  return union > 0 ? Math.round((1000 * inter) / union) : 0;
+}
+
+/** Glass outside the order's solid (overblown, too long), permille of the order's volume, capped at 1000. */
+export function spillProfiles(piece: QuantProfile, target: QuantProfile): number {
+  const Lt = (target.len * PROFILE_MAX_LENGTH) / 255;
+  if (Lt <= MOIL) return 0;
+  const Lp = (piece.len * PROFILE_MAX_LENGTH) / 255;
+  const L = Lp > Lt ? Lp : Lt;
+  const K = Math.ceil(L / STEP);
+  let want = 0;
+  let over = 0;
+  for (let k = Math.round(MOIL / STEP); k <= K; k++) {
+    const z = k * STEP;
+    const rt = profileRadiusAt(target, z);
+    const rp = profileRadiusAt(piece, z);
+    want += rt * rt;
+    if (rp > rt) over += rp * rp - rt * rt;
+  }
+  return want > 0 ? Math.min(1000, Math.round((1000 * over) / want)) : 0;
 }
 
 /** Share of the body's glass with a good wall (1.4–5.5 mm), permille; partial credit nearby. */
@@ -233,21 +277,15 @@ export function evaluate(order: Pick<Order, 'target' | 'conditions'>, s: SimStat
 export function liveFit(s: SimState, target: QuantProfile, out?: LiveFit): LiveFit {
   const fit: LiveFit = out ?? { fillPm: 0, overPm: 0, matchPm: 0, reached: new Uint8Array(PROFILE_SAMPLES) };
   const t = decodeTarget(target);
-  let want = 0;
-  let filled = 0;
-  let over = 0;
   for (let k = 0; k < PROFILE_SAMPLES; k++) {
     const rt = t.r[k]!;
     const [rp] = radiusWallAt(s, t.z[k]!);
-    const lo = rp < rt ? rp : rt;
-    want += rt * rt;
-    filled += lo * lo;
-    if (rp > rt) over += rp * rp - rt * rt;
     const q = rt > 0 ? (rp / rt - 0.8) / 0.16 : 0;
     fit.reached[k] = Math.round(255 * clamp(q, 0, 1));
   }
-  fit.fillPm = want > 0 ? Math.round((1000 * filled) / want) : 0;
-  fit.overPm = want > 0 ? Math.min(1000, Math.round((1000 * over) / want)) : 0;
-  fit.matchPm = matchProfiles(profileOf(s), target);
+  const piece = profileOf(s);
+  fit.fillPm = fillProfiles(piece, target);
+  fit.overPm = spillProfiles(piece, target);
+  fit.matchPm = matchProfiles(piece, target);
   return fit;
 }

@@ -5,7 +5,6 @@
     "tsBuildInfoFile": "../dist/types/client/tsconfig.tsbuildinfo",
     "customConditions": ["browser"],
     "rootDir": "../src/client",
-    "paths": { "@kit/*": ["../kit/src/*"] },
     "paths": { "@kit/*": ["../kit/src/*"] }
   },
   "include": ["../src/client/**/*"],

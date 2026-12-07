@@ -81,15 +81,17 @@ export function Hud({ snap, order, seen, muted, onFinish, onMute, bind }: Props)
           </div>
         </div>
         <div className="wk-top__end">
-          <button
-            type="button"
-            className={`btn btn--small ${snap.finish === 'hot' ? 'btn--hot' : 'btn--steel'} wk-finish${snap.finish === 'hidden' ? ' is-away' : ''}`}
-            aria-hidden={snap.finish === 'hidden'}
-            tabIndex={snap.finish === 'hidden' ? -1 : 0}
-            onClick={onFinish}
-          >
-            <span>Finish</span>
-          </button>
+          <span className={`wk-finish${snap.finish === 'hidden' ? ' is-away' : ''}`}>
+            <button
+              type="button"
+              className={`btn btn--small ${snap.finish === 'hot' ? 'btn--hot' : 'btn--steel'}`}
+              aria-hidden={snap.finish === 'hidden'}
+              tabIndex={snap.finish === 'hidden' ? -1 : 0}
+              onClick={onFinish}
+            >
+              <span>Finish</span>
+            </button>
+          </span>
           <button type="button" className="icon-btn" aria-label={muted ? 'Sound off' : 'Sound on'} aria-pressed={muted} onClick={onMute} dangerouslySetInnerHTML={{ __html: muted ? icon.soundOff() : icon.soundOn() }} />
         </div>
       </header>
@@ -115,7 +117,11 @@ export function Hud({ snap, order, seen, muted, onFinish, onMute, bind }: Props)
       </div>
 
       {snap.hint && snap.hint.kind !== 'blow' && playing && (
-        <div className={`wk-hint wk-hint--${snap.hint.kind}`} style={{ left: snap.hint.x, top: snap.hint.y }} aria-hidden="true">
+        <div
+          className={`wk-hint wk-hint--${snap.hint.kind}`}
+          style={{ left: snap.hint.x, top: snap.hint.y, ['--r' as string]: `${snap.hint.r}px` }}
+          aria-hidden="true"
+        >
           <span dangerouslySetInnerHTML={{ __html: snap.hint.kind === 'spin' || snap.hint.kind === 'tilt' ? hintSwipe(snap.desktop ? 200 : 160) : hintPress() }} />
           {snap.hint.caption && <p className="t-note wk-caption">{CAPTION[snap.hint.kind][snap.desktop ? 1 : 0]}</p>}
         </div>

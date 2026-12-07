@@ -56,7 +56,12 @@ export function techniquesOf(p: Program): Technique[] {
   return out;
 }
 
-type Phase = { kind: 'blow' | 'rest' | 'fire' | 'jacks' | 'tilt' | 'marver' | 'spin'; ticks: number; a?: number; b?: number };
+type Phase = {
+  kind: 'blow' | 'rest' | 'fire' | 'jacks' | 'tilt' | 'marver' | 'spin';
+  ticks: number;
+  a?: number | undefined;
+  b?: number | undefined;
+};
 
 function phasesOf(p: Program): Phase[] {
   const out: Phase[] = [];

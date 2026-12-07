@@ -39,7 +39,7 @@ export type HudSnap = {
   blowing: boolean;
   danger: boolean;
   finish: FinishState;
-  hint: (Hint & { x: number; y: number }) | null;
+  hint: (Hint & { x: number; y: number; r: number }) | null;
   breathTop: number;
   sal: Anchor | null;
   techniques: Technique[];
@@ -86,6 +86,7 @@ export class Workshop {
   private heatKey = '';
   private fast: FastEls = {};
   private frameNo = 0;
+  private renderFailed = false;
   private desktop = false;
   private detachResize: (() => void) | null = null;
 
@@ -160,7 +161,7 @@ export class Workshop {
     this.ended = false;
     this.armed = false;
     this.acc = 0;
-    this.wallT = this.session.state.tick / TICK_HZ;
+    this.wallT = 0;
     this.fillMark = 0;
     this.salPoint = null;
     this.charges = '';
@@ -171,6 +172,11 @@ export class Workshop {
     sal?.point(null);
     if (mode === 'apprentice') this.arm();
     this.snapKey = '';
+    // a piece finished before a refresh goes straight to cooling and is sent again
+    if (this.session.done()) {
+      this.armed = true;
+      this.end(this.session);
+    }
   }
 
   /** Finish: the gaffer breaks the piece off. Ignored twice, ignored before the clock runs. */
@@ -234,9 +240,11 @@ export class Workshop {
     if (on) this.coach?.saw('fire');
   }
 
-  private frame = (now: number) => {
+  private frame = () => {
     if (this.stopped) return;
-    const dtMs = Math.min(now - this.last, 250);
+    // one clock for everything (rAF timestamps can predate a performance.now() taken in between)
+    const now = performance.now();
+    const dtMs = Math.max(0, Math.min(now - this.last, 250));
     this.last = now;
     this.raf = requestAnimationFrame(this.frame);
     const lower = this.governor.sample(dtMs);
@@ -249,9 +257,9 @@ export class Workshop {
 
     input.frame(now);
     const sal = world.sal;
+    if (this.stage === 'play') this.wallT += dtMs / 1000;
     if (this.stage === 'play' && this.armed && !session.done()) {
       this.acc += dtMs;
-      this.wallT += dtMs / 1000;
       let steps = 0;
       while (this.acc >= TICK_MS && steps < MAX_TICKS_PER_FRAME && !session.done()) {
         const it = input.intents();
@@ -271,10 +279,13 @@ export class Workshop {
     this.r = r;
     for (const e of drainEvents(session)) this.onSimEvent(e.type);
     const firing = sal ? sal.flaming : input.intents().fire;
-    world.render(session.state, {
-      phase: this.stage === 'play' ? (this.armed ? 'play' : 'idle') : this.stage === 'settling' ? 'cooling' : 'done',
-      fire: firing,
-    });
+    try {
+      world.render(session, this.stage === 'play' ? (this.armed ? 'play' : 'idle') : this.stage === 'settling' ? 'cooling' : 'done', firing);
+    } catch (e) {
+      // a drawing error must not take the hands, the clock or the attempt with it
+      if (!this.renderFailed) console.error('[workshop] render failed', e);
+      this.renderFailed = true;
+    }
 
     const it = input.intents();
     const coach = this.coach?.frame(dtMs / 1000, { armed: this.armed, t: this.wallT, blowing: it.blow, r });
@@ -365,7 +376,7 @@ export class Workshop {
     let hintAt: HudSnap['hint'] = null;
     if (hint && this.stage === 'play') {
       const a = world.anchor(hintAnchor(hint.kind));
-      if (a) hintAt = { ...hint, x: Math.round(a.x / 4) * 4, y: Math.round(a.y / 4) * 4 };
+      if (a) hintAt = { ...hint, x: Math.round(a.x / 4) * 4, y: Math.round(a.y / 4) * 4, r: Math.round(a.r / 4) * 4 };
     }
     const salA = world.anchor('sal');
     const snap: HudSnap = {
@@ -415,7 +426,7 @@ export class Workshop {
     this.events.onEnded(session, this.mode);
     void (async () => {
       if (!world) return;
-      await world.settled(session.state);
+      await world.settled();
       if (id !== this.attempt) return;
       const res = session.result();
       if (sal) sal.react(salOutcome(res.outcome, res.matchPm));

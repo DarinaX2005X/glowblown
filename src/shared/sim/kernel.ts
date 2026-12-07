@@ -48,7 +48,7 @@ export const P = {
   Q_MAX: 90, // cm^3/s of breath at full blow
   LEVEL: 1.2, // viscous levelling of wall thickness
   V_MAX: 7, // cm/s clamp of pressure-driven wall speed
-  C_G: 25, // axial (thread) stretch resistance
+  C_G: 14, // axial (thread) stretch resistance (prototype 25: necks and icicles drew too little)
   C_S: 8, // bending resistance
   K_J: 5, // jacks push speed at mu*h = 1
   JACK_W: 0.55, // half width of jack blades along axis
@@ -57,11 +57,12 @@ export const P = {
   MARV_RATE: 0.55,
   C_RAD: 3.2, // radiation cooling
   C_CONV: 0.004,
-  C_FIRE: 20, // Sal's flame (new: heats in place, cooling goes on)
+  C_FIRE: 28, // Sal's flame (new: heats in place, cooling goes on)
   T_FLAME: 1250,
   FIRE_UP: 0.15, // s for the flame to reach the glass
   FUEL_BURN: 0.25, // per s of fire
   FUEL_BACK: 0.07, // per s without fire
+  FUEL_LIGHT: 0.15, // fuel needed to light the flame
   C_PIPE: 1.6,
   C_JACK: 70,
   C_MARV: 22,
@@ -73,8 +74,9 @@ export const P = {
   FLICK_MAX: 10,
   ROLL_TARGET: 7,
   SPIN_FREE: 7.5, // rad/s: below this spin does not open the piece (new)
-  K_C: 0.0016, // centrifugal mobility (new)
-  K_TW: 0.5, // stripe twist per (rad/s * cm of axial draw) (new)
+  K_C: 0.0006, // centrifugal mobility (new)
+  V_C_MAX: 1.2, // cm/s cap of the centrifugal opening (new)
+  K_TW: 0.3, // stripe twist per cm of axial draw at 6 rad/s, grows with spin squared (new)
   K_STRIKE: 0.16, // gold ruby strike per s in the flame at 1000 °C (new)
   TILT_MAX: 1.2,
   TILT_RATE: 2.6,
@@ -84,6 +86,7 @@ export const P = {
   BREATH_START: 0.35, // share of the breath on the first tick of a hold (new)
   H_BURST: 0.065,
   PINCH_R: 0.3,
+  R_MAX: 11.5, // cm: wider than this the piece flies apart (fits PROFILE_MAX_RADIUS)
   SING: 1.8, // wall sings below SING * H_BURST under pressure
 };
 
@@ -97,6 +100,7 @@ export type Phys = {
   shock: boolean;
   strike: boolean;
   dropK: number; // sag share of the length that tears the gather off
+  sagK: number; // sideways sag speed multiplier (forgiving: a newcomer has time to learn the swipe)
   startSpin: number;
   casing: number; // casing share of the wall (0 none)
 };
@@ -121,6 +125,7 @@ export function physicsOf(order: Pick<Order, 'glass' | 'forgiving' | 'casing'>):
     shock: !f,
     strike: order.glass === 'ruby',
     dropK: f ? 1.0 : 0.8,
+    sagK: f ? 0.22 : 1,
     startSpin: f ? 0 : 2.5,
     casing: order.casing ? clamp(order.casing.frac, 0, 0.6) : 0,
   };
@@ -164,9 +169,10 @@ export type SimState = {
   angle: number;
   tilt: number;
   pendingFlick: number;
-  /** Sal's flame on the glass 0..1, the held control as last seen, fuel 0..1. */
+  /** Sal's flame on the glass 0..1, the held control as last seen, flame lit by this press, fuel 0..1. */
   fire: number;
   fireWant: number;
+  lit: boolean;
   fuel: number;
   reheats: number;
   jackOn: boolean;
@@ -245,6 +251,7 @@ export function initialState(order: Pick<Order, 'seed' | 'glass' | 'forgiving' |
     pendingFlick: 0,
     fire: 0,
     fireWant: 0,
+    lit: false,
     fuel: 1,
     reheats: 0,
     jackOn: false,
@@ -436,9 +443,13 @@ export function stepTick(s: SimState): void {
   if (spd < 0) spd = 0;
 
   // ---------- Sal's fire ----------
+  // The flame lights only on a fresh press with enough fuel; once the fuel runs out it stays out
+  // until the player lets go of Sal and presses again (each lighting is one reheat).
   if (c.fire !== s.fireWant) {
     s.fireWant = c.fire;
-    if (c.fire === 1 && s.fuel > 0.02) {
+    s.lit = false;
+    if (c.fire === 1 && s.fuel >= P.FUEL_LIGHT) {
+      s.lit = true;
       s.reheats++;
       let minT = 9999;
       let at = 0;
@@ -456,12 +467,13 @@ export function stepTick(s: SimState): void {
       }
     } else if (c.fire === 0) emit(s, 'fireOff');
   }
-  const flameWant = c.fire === 1 && s.fuel > 0 ? 1 : 0;
+  const flameWant = s.lit && c.fire === 1;
   s.fire = flameWant ? Math.min(1, s.fire + dt / P.FIRE_UP) : Math.max(0, s.fire - dt / P.FIRE_UP);
   if (s.fire > 0) {
     s.fuel -= P.FUEL_BURN * s.fire * dt;
     if (s.fuel <= 0) {
       s.fuel = 0;
+      s.lit = false;
       emit(s, 'fuelOut');
     }
   } else if (s.fuel < 1) s.fuel = Math.min(1, s.fuel + P.FUEL_BACK * dt);
@@ -574,7 +586,7 @@ export function stepTick(s: SimState): void {
       const hb = 0.5 * (h[i - 1]! + h[i]!);
       const mb = 0.5 * (mu[i - 1]! + mu[i]!);
       let v = (P.K_C * w2 * r[i]! * nr[i]!) / (mb * (hb + 0.05));
-      if (v > P.V_MAX) v = P.V_MAX;
+      if (v > P.V_C_MAX) v = P.V_C_MAX;
       if (v > s.growth) s.growth = v;
       r[i] = r[i]! + v * dt;
     }
@@ -667,10 +679,12 @@ export function stepTick(s: SimState): void {
 
   // ---------- stripes twist where the glass was drawn while turning ----------
   if (s.omega !== 0) {
+    // twist grows with the square of the spin: a fast turn twists, the usual turning barely does
+    const tw = (s.omega * (s.omega < 0 ? -s.omega : s.omega)) / 6;
     let inc = 0;
     for (let i = 0; i < NB; i++) {
       const grow = z[i + 1]! - z[i]! - dz0[i]!;
-      if (grow > 0) inc += P.K_TW * s.omega * grow;
+      if (grow > 0) inc += P.K_TW * tw * grow;
       if (inc !== 0) s.phi[i + 1] = s.phi[i + 1]! + inc;
     }
   }
@@ -694,7 +708,7 @@ export function stepTick(s: SimState): void {
       const rb = Math.max(0.3, 0.5 * (r[j]! + r[j + 1]!));
       const I = PI * rb * rb * rb * (h[j]! + 0.05);
       const len = z[j + 1]! - z[j]!;
-      rate[j] = len > 0 ? (Mj / (P.C_S * mu[j]! * I)) * len : 0;
+      rate[j] = len > 0 ? ((ph.sagK * Mj) / (P.C_S * mu[j]! * I)) * len : 0;
     }
     // node offsets by prefix sums: v_i = sum_{j<i} rate_j (z_i - zmid_j)
     let maxV = 0;
@@ -793,12 +807,23 @@ export function stepTick(s: SimState): void {
       hminAt = i;
     }
   }
-  if (s.P > 0.05 && hmin < ph.hBurst) {
-    end(s, 'burst', hminAt, 'burst', hmin);
+  // under breath or a fast spin a too thin wall tears; a piece spun wider than the bench flies apart
+  const loaded = s.P > 0.05 || w2 > 0;
+  let rmaxNow = 0;
+  let rmaxAt = 1;
+  for (let i = 1; i < N - 1; i++) {
+    if (r[i]! > rmaxNow) {
+      rmaxNow = r[i]!;
+      rmaxAt = i;
+    }
+  }
+  if ((loaded && hmin < ph.hBurst) || rmaxNow > P.R_MAX) {
+    const at = rmaxNow > P.R_MAX ? rmaxAt : hminAt;
+    end(s, 'burst', at, 'burst', hmin);
     s.tick++;
     return;
   }
-  const singing = s.P > 0.05 && hmin < ph.hBurst * P.SING;
+  const singing = loaded && hmin < ph.hBurst * P.SING;
   if (singing && !s.singing) emit(s, 'sing', hminAt, hmin);
   s.singing = singing;
   // pinch-off: a neck thinner than a thread with glass beyond it

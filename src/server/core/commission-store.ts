@@ -1,8 +1,9 @@
 // Community orders ("commissions"): the record, how an order is rebuilt from it, and which
 // Sunday's vote it enters. Store access only; creation and ranking live in commissions.ts / weekly.ts.
 
-import { addDays, dayNumber, weekday, type DayKey } from '../../shared/day';
-import { SIM_VERSION, type GestureLog, type Order, type QuantProfile, type ReplayResult } from '../../shared/sim';
+import { addDays, weekday, type DayKey } from '../../shared/day';
+import { commissionOrder, GestureLogError, SIM_VERSION, type GestureLog, type Order, type ReplayResult } from '../../shared/sim';
+import { Failure } from './errors';
 import { K } from './keys';
 import type { Store } from './ports';
 import { pieceTitle } from './text';
@@ -69,41 +70,27 @@ export async function loadCommissions(store: Store, cids: string[]): Promise<Sto
 }
 
 /**
- * The order a commission post plays: the source order (glass, seed, stripes, casing, signs) with the
- * author's piece as the target and the author's own log as the master. `par` is filled by the caller
- * from replay(order, order.master). Swap point for the simulation's own commissionOrder.
+ * The order a commission post plays, made by the simulation (it replays the author's log on the
+ * source order and refuses a piece that did not come out whole). A Free blow gets a name from its
+ * proportions instead of the simulation's generic one.
  */
-export function buildCommissionOrder(
-  source: Order,
-  log: GestureLog,
-  target: QuantProfile,
-  author: string,
-  day: DayKey
-): Order {
-  return {
-    ...source,
-    kind: 'commission',
-    theme: 'commission',
-    author,
-    day,
-    dayNumber: dayNumber(day),
-    title: source.kind === 'free' ? pieceTitle(target) : source.title,
-    target,
-    conditions: [],
-    par: { score: 0, timeTicks: 0, reheats: 0, matchPm: 0 },
-    master: { ...log, day },
-  };
+export function buildCommissionOrder(source: Order, log: GestureLog, author: string, day: DayKey): Order {
+  try {
+    const order = commissionOrder(source, log, day, author);
+    if (source.kind === 'free') order.title = pieceTitle(order.target);
+    return order;
+  } catch (error) {
+    if (error instanceof GestureLogError) {
+      throw new Failure('bad_request', 'Only a whole piece of a decent size can become an order.');
+    }
+    throw error;
+  }
 }
 
 /**
- * The same order under another day tag (a Sunday). Everything the simulation reads (glass, seed,
- * target, conditions, master) is copied; only the day, which the log tag check needs, changes.
+ * The same order under another day (a Sunday): the simulation re-dates it from the author's own
+ * log, so the day-dependent labels (festive week, signs) are right for the new day.
  */
 export function retagOrder(order: Order, day: DayKey): Order {
-  return {
-    ...order,
-    day,
-    dayNumber: dayNumber(day),
-    master: { ...order.master, day },
-  };
+  return commissionOrder(order, order.master, day, order.author ?? 'a player');
 }

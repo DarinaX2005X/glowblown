@@ -35,6 +35,7 @@ export class Coach {
   private seen: Set<string>;
   private spun = false;
   private blew = false;
+  private breathed = false;
   private blowHeld = 0;
   private fired = false;
   private used = new Set<HintKind>();
@@ -65,6 +66,7 @@ export class Coach {
       this.lowSpin = 0;
       this.learn('spin');
     } else if (kind === 'blow') {
+      this.breathed = true;
       this.pending.push('blow');
     } else if (kind === 'fire') {
       this.fired = true;
@@ -119,7 +121,9 @@ export class Coach {
       this.hintFor = 0;
     } else if (want) this.hintFor += dt;
 
-    const finish: FinishState = !o.armed || (r.fill < 0.3 && o.t < 8) ? 'hidden' : r.fill >= 0.85 ? 'hot' : 'steel';
+    // Finish once there is a piece of the player's own making: after a breath, or after a while
+    const made = this.breathed || o.t > 12;
+    const finish: FinishState = !o.armed || !made ? 'hidden' : r.fill >= 0.85 ? 'hot' : 'steel';
     const out: CoachFrame = {
       hint: want ? { kind: want, caption: this.hintFor > CAPTION_AFTER } : null,
       salPoint: want ? salGesture(want) : null,

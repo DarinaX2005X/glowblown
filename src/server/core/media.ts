@@ -2,6 +2,8 @@
 // that it really is a small image and uploads it with media.upload. The only image the app will later
 // attach to a post or comment for that player is the one it uploaded for them.
 
+import type { GlassId, QuantProfile } from '../../shared/sim';
+import { renderCard, toPngDataUrl } from './card';
 import { Failure } from './errors';
 import { expiry, K } from './keys';
 import { throttle } from './game';
@@ -90,6 +92,20 @@ export async function uploadCard(deps: Deps, viewer: Viewer, image: unknown): Pr
   }
   await deps.store.set(K.image(viewer.userId), asset.mediaUrl, { expiration: expiry(deps.now(), 3600) });
   return asset;
+}
+
+/**
+ * The server's own card of an order's silhouette, uploaded as the share image of a post whose player
+ * did not bring a card. Best effort: a post without a preview image beats no post.
+ */
+export async function silhouetteCard(deps: Deps, profile: QuantProfile, glass: GlassId): Promise<string | undefined> {
+  try {
+    const asset = await deps.reddit.uploadImage(toPngDataUrl(renderCard(profile, glass)));
+    return asset.mediaUrl;
+  } catch (error) {
+    console.warn('[card] share image skipped', error);
+    return undefined;
+  }
 }
 
 /**

@@ -26,13 +26,13 @@ function richReply(text: string, imageUrl: string) {
 }
 
 const redditPort: RedditPort = {
-  async submitDailyPost({ title, postData, textFallback }) {
+  async submitDailyPost({ title, postData, textFallback, shareImageUrl }) {
     const post = await reddit.submitCustomPost({
       title,
       entry: 'default',
       postData,
       textFallback: { text: textFallback },
-      styles: POST_STYLES,
+      styles: shareImageUrl ? { ...POST_STYLES, shareImageUrl } : POST_STYLES,
     });
     return { id: post.id, url: post.url };
   },

@@ -113,6 +113,7 @@ uniform vec3 uCrackAt;
 uniform float uGlowGain;
 uniform float uGlint;
 uniform float uRefract;
+uniform float uAbsorb;
 varying vec3 vWorld;
 varying vec3 vNormalW;
 varying vec3 vObj;
@@ -158,7 +159,8 @@ void main() {
   }
   // incandescence
   float hot = smoothstep(560.0, 880.0, T);
-  float emitAmt = (1.0 - exp(-0.34 * path)) * (0.9 + 0.16 * cord);
+  // even a thin bubble wall of hot glass glows clearly: a floor on the emission keeps it liquid fire
+  float emitAmt = (0.22 + 0.78 * (1.0 - exp(-0.8 * path))) * (0.9 + 0.16 * cord);
   float graze = pow(1.0 - cosT, 1.4);
   // the skin cools first: grazing views see mostly skin, so the edge reads darker and redder
   float tShift = (cord - 0.5) * 30.0 - streak * 26.0 - graze * 210.0 + (1.0 - exp(-0.25 * path)) * 70.0;
@@ -172,7 +174,7 @@ void main() {
   vec3 behind = texture2D(uScene, clamp(suv - off, 0.001, 0.999)).rgb;
   vec3 tint = mix(uTint, uRuby, clamp(vDose, 0.0, 1.0));
   tint = mix(tint, uCaneColor, cane * 0.85);
-  vec3 absorb = exp(-path * (vec3(1.0) - tint) * 1.25 - path * 0.015);
+  vec3 absorb = exp(-path * (vec3(1.0) - tint) * uAbsorb - path * 0.01);
   vec3 trans = behind * absorb;
   // opal: milky, light scatters inside instead of passing
   vec3 R = reflect(-V, N);
@@ -295,6 +297,8 @@ export type GlassLook = {
   canes: number;
   caneColor: THREE.Color;
   glowGain: number;
+  /** Absorption per cm of path for (1 − tint): how deep the colour of this glass is. */
+  absorb: number;
 };
 
 export class GlassMesh {
@@ -339,6 +343,7 @@ export class GlassMesh {
         uGlowGain: { value: 1 },
         uGlint: { value: 0 },
         uRefract: { value: 1 },
+        uAbsorb: { value: 0.3 },
       },
     });
     this.innerMat = new THREE.ShaderMaterial({
@@ -365,6 +370,7 @@ export class GlassMesh {
     u['uCanes']!.value = look.canes;
     (u['uCaneColor']!.value as THREE.Color).copy(look.caneColor);
     u['uGlowGain']!.value = look.glowGain;
+    u['uAbsorb']!.value = look.absorb;
     this.innerMat.uniforms['uGlowGain']!.value = look.glowGain;
   }
 

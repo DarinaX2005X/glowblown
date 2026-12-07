@@ -37,8 +37,13 @@ export async function getDayOrder(deps: Deps, day: DayKey): Promise<DayOrder> {
   if (weekday(day) === 6) {
     const rec = await sundayCommission(deps, day);
     if (rec) {
-      order = retagOrder(rec.order, day);
-      by = { username: rec.by, cid: rec.cid };
+      try {
+        order = retagOrder(rec.order, day);
+        by = { username: rec.by, cid: rec.cid };
+      } catch (error) {
+        // A commission the simulation no longer accepts must not take the whole day down.
+        console.error(`[orders] community order ${rec.cid} cannot be served on ${day}`, error);
+      }
     }
   }
   order ??= generateOrder(day);

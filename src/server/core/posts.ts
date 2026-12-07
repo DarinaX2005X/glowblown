@@ -11,7 +11,7 @@ import { Failure } from './errors';
 import { getPiece, shelf, throttle, type AnswerRecord, type StoredPiece } from './game';
 import { requireUser } from './guards';
 import { K, TTL_SEC, expiry } from './keys';
-import { ownedImage } from './media';
+import { ownedImage, silhouetteCard } from './media';
 import { getDayOrder, getOrder } from './orders';
 import { LOCK_STALE_MS, pinnedComment, tryPin } from './pin';
 import { dailyPostDataFor, postDataSize, POST_DATA_MAX_BYTES } from './postdata';
@@ -43,18 +43,21 @@ export async function ensureDailyPost(deps: Deps, day: DayKey): Promise<EnsureRe
   if (existing.lock && now - Number(existing.lock) > LOCK_STALE_MS) await store.hDel(key, ['lock']);
   const won = await store.hSetNX(key, 'lock', String(now));
   if (won !== 1) return { status: 'busy', postId: null, url: null, day };
+  await store.expire(key, TTL_SEC);
   let post: CreatedThing;
-  let by: string | null = null;
+  let by: string | null;
   try {
     const dayOrder = await getDayOrder(deps, day);
     const order = dayOrder.order;
     by = dayOrder.by?.username ?? null;
     const postData = dailyPostDataFor(order, by);
     if (postDataSize(postData) > POST_DATA_MAX_BYTES) throw new Error('post data over 2 KB');
+    const shareImageUrl = await silhouetteCard(deps, order.target, order.glass);
     post = await deps.reddit.submitDailyPost({
       title: dailyTitle(order, by),
       postData,
       textFallback: dailyFallback(order, by),
+      ...(shareImageUrl ? { shareImageUrl } : {}),
     });
   } catch (error) {
     await store.hDel(key, ['lock']);
@@ -106,8 +109,9 @@ export async function createChallenge(deps: Deps, viewer: Viewer, day: DayKey, i
     const [postId, url] = already.split(' ');
     if (postId && url) return { ok: true, postId, url };
   }
-  const image = await ownedImage(deps, viewer, imageUrl);
+  const own = await ownedImage(deps, viewer, imageUrl);
   const order = await getOrder(deps, day);
+  const image = own ?? (await silhouetteCard(deps, piece.profile, order.glass));
   const rawLog = await deps.store.get(K.log(day, userId));
   const postData = challengePostData(order, username, piece);
   let post: CreatedThing;
@@ -214,8 +218,8 @@ export async function commentScore(
     const [commentId, url] = done.split(' ');
     if (commentId && url) return { ok: true, commentId, url };
   }
-  await throttle(deps, 'comment', viewer, 3000, 'Easy on the bench. Try again in a few seconds.');
   const image = await ownedImage(deps, viewer, imageUrl);
+  await throttle(deps, 'comment', viewer, 3000, 'Easy on the bench. Try again in a few seconds.');
   const by = (await getDayOrder(deps, post.day)).by?.username ?? null;
   const parent = await pinnedComment(deps, postId, promptFor(post, by));
   let reply: CreatedThing;

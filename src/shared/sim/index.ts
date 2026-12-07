@@ -4,10 +4,10 @@ import { runLog } from './session';
 import { GestureLogError, SIM_VERSION, type GestureLog, type Order, type ReplayResult } from './types';
 
 export * from './types';
-export { apprenticeOrder, commissionOrder, freeBlowOrder, generateOrder } from './order';
+export { apprenticeOrder, commissionOrder, freeBlowOrder, generateOrder, isFestive, weekOf } from './order';
 export { decodeLog, decodeProfile, encodeProfile, isQuantProfile, quantizeField } from './codec';
 export { conditionText, decodeTarget, matchProfiles, profileRadiusAt } from './score';
-export { createSession, createView, fillView, runLog, type OrderPhysics, type Session } from './session';
+export { createGhost, createSession, createView, fillView, runLog, type Ghost, type OrderPhysics, type Session } from './session';
 export type { SimState } from './kernel';
 
 /**

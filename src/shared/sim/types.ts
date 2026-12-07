@@ -135,6 +135,7 @@ export type ShapeId =
   | 'gourd'
   | 'bowl'
   | 'lantern'
+  | 'bell'
   | 'cylinder'
   | 'plate'
   | 'free';
@@ -358,9 +359,12 @@ export type SimView = {
 
 /** Live comparison with the order for the HUD fill bar and the glowing ghost. */
 export type LiveFit = {
-  /** 0..1000: how much of the target silhouette the piece fills (grows as you blow). */
+  /**
+   * 0..1000: overlap of the piece's solid with the order's (intersection over union). A fresh
+   * gather sits around 300–500; it rises as the piece takes the shape and falls when overblown.
+   */
   fillPm: number;
-  /** 0..1000: how much the piece pokes outside the target (overblown). */
+  /** 0..1000: glass outside the order's solid (overblown or drawn too long), share of its volume. */
   overPm: number;
   /** 0..1000: the same match the result will use. */
   matchPm: number;

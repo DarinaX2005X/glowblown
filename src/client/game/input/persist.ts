@@ -60,20 +60,27 @@ export function clearLive(): void {
   store()?.removeItem(KEY);
 }
 
-/** Rebuilds a session from saved changes: same values at the same ticks, then steps to `tick`. */
-export function restoreSession(order: Order, live: Pick<LiveAttempt, 'ev' | 'tick'>): Session {
+/**
+ * Rebuilds a session from saved changes: same values at the same ticks, stepping up to `tick`.
+ * A finished attempt is stepped on until the glass gives its outcome (Finish was its last change).
+ */
+export function restoreSession(order: Order, live: Pick<LiveAttempt, 'ev' | 'tick' | 'finished'>): Session {
   const session = createSession(order);
   const ev = live.ev;
   let k = 0;
-  while (!session.done() && session.state.tick <= live.tick) {
+  const feed = () => {
     while (k + 2 < ev.length && (ev[k] ?? 0) <= session.state.tick) {
       const field = FIELDS[ev[k + 1] ?? -1];
       if (field) session.set(field, ev[k + 2] ?? 0);
       k += 3;
     }
-    if (session.state.tick >= live.tick) break;
+  };
+  while (!session.done() && session.state.tick < live.tick) {
+    feed();
     session.step();
   }
+  feed();
+  if (live.finished) for (let extra = 0; extra < 4 && !session.done(); extra++) session.step();
   return session;
 }
 

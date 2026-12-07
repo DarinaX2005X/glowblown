@@ -13,42 +13,48 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { glslNoise, glslRoomReflections } from './glass';
 import { brickTexture, floorTexture, furnaceFaceTexture, glowSprite, steelTexture, woodTexture } from './textures';
 
-const fireMat = () =>
+/**
+ * The furnace mouth as a deep round tunnel drawn on one disc: for each pixel the view ray is
+ * traced into a cylinder (radius 1, depth uDepth, axis −z) and lands either on the tunnel wall
+ * (darker red near the lip, orange deeper in) or on the fire at the back. Seen from any angle it
+ * reads as an opening with depth, never as a lamp.
+ */
+const mouthMat = () =>
   new THREE.ShaderMaterial({
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    vertexShader: `varying vec3 vL; void main(){ vL = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-    uniform float uTime; uniform float uBoost; varying vec2 vUv;
+    uniform float uTime; uniform float uBoost; uniform float uR; uniform float uDepth; uniform vec3 uCam; varying vec3 vL;
     ${glslNoise}
     void main(){
-      vec2 p = vUv - 0.5;
-      float r = length(p);
-      float a = atan(p.y, p.x);
+      vec2 p = vL.xy / uR;
+      vec3 V = normalize(vL - uCam);
+      float tb = V.z < -1e-4 ? -uDepth / V.z : 1e9;
+      float a = dot(V.xy, V.xy);
+      float b = 2.0 * dot(p, V.xy);
+      float c = dot(p, p) - 1.0;
+      float disc = b * b - 4.0 * a * c;
+      float tw = a > 1e-6 ? (-b + sqrt(max(disc, 0.0))) / (2.0 * a) : 1e9;
       float t = uTime;
-      float n = vnoise(vec3(p * 5.0 + vec2(0.0, -t * 1.4), t * 0.5)) * 0.6 + vnoise(vec3(p * 11.0 + vec2(0.0, -t * 2.4), t)) * 0.4;
-      float lick = vnoise(vec3(a * 2.0, r * 6.0 - t * 1.8, t * 0.3));
-      float core = smoothstep(0.55, 0.0, r);
-      float heat = core * (0.6 + 0.7 * n) + lick * 0.25 * core;
-      vec3 c = mix(vec3(1.0, 0.3, 0.05), vec3(1.0, 0.66, 0.3), smoothstep(0.35, 0.95, heat));
-      c = mix(c, vec3(1.0, 0.88, 0.66), smoothstep(0.95, 1.3, heat));
-      gl_FragColor = vec4(c * (0.6 + heat * 1.9) * uBoost, 1.0);
+      vec3 col;
+      if (tw < tb) {
+        vec3 h = vec3(p + V.xy * tw, V.z * tw);
+        float depth = clamp(-h.z / uDepth, 0.0, 1.0);
+        float ang = atan(h.y, h.x);
+        float n = vnoise(vec3(ang * 3.0, depth * 7.0 - t * 1.3, t * 0.4));
+        col = mix(vec3(0.55, 0.1, 0.02), vec3(1.0, 0.5, 0.14), depth) * (0.5 + 2.2 * depth * depth) * (0.8 + 0.4 * n);
+      } else {
+        vec2 q = p + V.xy * tb;
+        float r = length(q);
+        float n = vnoise(vec3(q * 2.6 + vec2(0.0, -t * 1.2), t * 0.5)) * 0.6 + vnoise(vec3(q * 5.5 + vec2(0.0, -t * 2.2), t)) * 0.4;
+        float heat = (1.0 - 0.5 * r) * (0.75 + 0.6 * n);
+        col = mix(vec3(1.0, 0.45, 0.1), vec3(1.0, 0.8, 0.5), smoothstep(0.5, 1.1, heat)) * (1.4 + 2.2 * heat);
+      }
+      // the lip is cooler and sooty
+      float lip = smoothstep(0.82, 1.0, length(p));
+      col *= 1.0 - 0.55 * lip;
+      gl_FragColor = vec4(col * uBoost, 1.0);
     }`,
-    uniforms: { uTime: { value: 0 }, uBoost: { value: 1 } },
-  });
-
-const tunnelMat = () =>
-  new THREE.ShaderMaterial({
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `
-    uniform float uTime; uniform float uBoost; varying vec2 vUv;
-    ${glslNoise}
-    void main(){
-      float depth = vUv.y;
-      float n = vnoise(vec3(vUv.x * 18.0, depth * 6.0 - uTime * 1.1, uTime * 0.4));
-      vec3 c = mix(vec3(0.7, 0.16, 0.03), vec3(1.0, 0.52, 0.17), depth) * (0.35 + 1.4 * depth * depth) * (0.8 + 0.4 * n);
-      gl_FragColor = vec4(c * uBoost, 1.0);
-    }`,
-    uniforms: { uTime: { value: 0 }, uBoost: { value: 1 } },
-    side: THREE.BackSide,
+    uniforms: { uTime: { value: 0 }, uBoost: { value: 1 }, uR: { value: 9 }, uDepth: { value: 2.6 }, uCam: { value: new THREE.Vector3(0, 0, 100) } },
   });
 
 /** Night sky seen through the window panes: moonlit blue, brighter low near the horizon glow,
@@ -133,6 +139,13 @@ function shelfPieces(): THREE.LatheGeometry[] {
   return [lathe(flask), lathe(bowl), lathe(cyl)];
 }
 
+const FURNACE_I = 1300;
+const FILL_I = 320;
+const DRUM_R = 22;
+/** The marver is long toward the camera so its near edge stays out of frame: a steel foreground. */
+export const TABLE_X = 96;
+export const TABLE_Z = 120;
+
 export type Layout = {
   /** World point where the furnace mouth centre goes. */
   mouth: THREE.Vector3;
@@ -146,6 +159,10 @@ export type Layout = {
   floorY: number;
   /** Camera yaw: the room is aligned with the shot. */
   yaw: number;
+  /** Working camera position (world). */
+  camera: THREE.Vector3;
+  /** Centre of the piece (world): the furnace mouth points here. */
+  work: THREE.Vector3;
 };
 
 export class Workshop {
@@ -168,12 +185,11 @@ export class Workshop {
   readonly furnacePool: THREE.Mesh;
   readonly moonPool: THREE.Mesh;
   readonly beam: THREE.Mesh;
-  private readonly fire = fireMat();
-  private readonly tunnel = tunnelMat();
+  private readonly mouth = mouthMat();
   private readonly sky = skyMat();
   readonly mouthCenter = new THREE.Vector3();
-  readonly mouthR = 11;
-  readonly windowHalf = new THREE.Vector2(26, 38);
+  readonly mouthR = 9;
+  readonly windowHalf = new THREE.Vector2(21, 30);
   readonly sillTop = new THREE.Vector3();
   readonly tableBox = new THREE.Box3();
   layout: Layout | null = null;
@@ -187,14 +203,16 @@ export class Workshop {
     scene.add(this.table, this.rails);
     this.windowGroup.add(this.sill);
 
-    this.hemi = new THREE.HemisphereLight(0x33405a, 0x120a06, 1.6);
+    // sky: the moonlit room above; ground: the warm floor lit by the furnace. Faces turned to us
+    // get a little of both, so nothing that faces the camera goes to dead navy
+    this.hemi = new THREE.HemisphereLight(0x2c3446, 0x3a2214, 2.0);
     scene.add(this.hemi);
-    this.moon = new THREE.DirectionalLight(0x8fb4ff, 1.5);
+    this.moon = new THREE.DirectionalLight(0x8fb4ff, 0.9);
     scene.add(this.moon, this.moon.target);
-    this.furnaceLight = new THREE.PointLight(0xff7a30, 9000, 0, 1.35);
+    this.furnaceLight = new THREE.PointLight(0xff7a30, FURNACE_I, 0, 1.35);
     scene.add(this.furnaceLight);
     // the furnace mouth also lights the floor and the front of things a little (bounce)
-    this.fill = new THREE.PointLight(0xff8a48, 1600, 0, 1.2);
+    this.fill = new THREE.PointLight(0xff8a48, FILL_I, 0, 1.2);
     scene.add(this.fill);
 
     this.buildRoom();
@@ -237,7 +255,7 @@ export class Workshop {
   private buildRoom(): void {
     const wallTex = brickTexture();
     wallTex.repeat.set(7, 3.2);
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(700, 320), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.92, color: 0x9a8676 }));
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(700, 320), new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.92, color: 0x8a7d74 }));
     wall.name = 'backWall';
     wall.position.set(0, 100, 0);
     this.room.add(wall);
@@ -257,9 +275,9 @@ export class Workshop {
     this.room.add(floor);
     // a rack of blowpipes leaning on the wall, left of the furnace: thin steel catching the rims
     const pipeGeos: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 4; i++) {
       const g = new THREE.CylinderGeometry(0.9, 0.9, 150, 8);
-      g.applyMatrix4(new THREE.Matrix4().makeRotationZ(-0.08 - i * 0.012).setPosition(-120 + i * 6.5, 15, 8 + (i % 2) * 2));
+      g.applyMatrix4(new THREE.Matrix4().makeRotationZ(-0.16 - i * 0.03).setPosition(-118 + i * 8, 15, 8 + (i % 2) * 2));
       pipeGeos.push(g);
     }
     const rackBar = new THREE.BoxGeometry(60, 2.5, 3);
@@ -273,45 +291,47 @@ export class Workshop {
   private buildFurnace(): void {
     // the drum's axis along local +z: the mouth faces the room
     const steel = new THREE.MeshStandardMaterial({ color: 0x3a3532, roughness: 0.55, metalness: 0.7, map: steelTexture() });
-    const shell = new THREE.Mesh(new THREE.CylinderGeometry(34, 34, 54, 48, 1, true), steel);
+    const shell = new THREE.Mesh(new THREE.CylinderGeometry(DRUM_R, DRUM_R, 54, 48, 1, true), steel);
     shell.rotation.x = Math.PI / 2;
     shell.position.z = -27;
     this.furnace.add(shell);
     const bandMat = new THREE.MeshStandardMaterial({ color: 0x24201e, roughness: 0.4, metalness: 0.9 });
     for (const z of [-3, -27, -50]) {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(34.6, 1.3, 8, 56), bandMat);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(DRUM_R + 0.6, 1.3, 8, 56), bandMat);
       band.position.z = z;
       this.furnace.add(band);
     }
-    const face = new THREE.Mesh(new THREE.RingGeometry(this.mouthR, 34, 56, 1), new THREE.MeshStandardMaterial({ map: furnaceFaceTexture(), roughness: 0.9, color: 0xc8b4a0 }));
+    const face = new THREE.Mesh(new THREE.RingGeometry(this.mouthR, DRUM_R, 56, 1), new THREE.MeshStandardMaterial({ map: furnaceFaceTexture(), roughness: 0.9, color: 0xc8b4a0 }));
     this.furnace.add(face);
-    const lip = new THREE.Mesh(
-      new THREE.RingGeometry(this.mouthR, this.mouthR + 1.4, 56, 1),
-      new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.6, 0.16), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false })
+    // a thick collar around the mouth, the hottest steel: a dull red glow
+    const collar = new THREE.Mesh(
+      new THREE.TorusGeometry(this.mouthR + 1.2, 1.4, 10, 48),
+      new THREE.MeshStandardMaterial({ color: 0x2a2220, roughness: 0.6, metalness: 0.6, emissive: new THREE.Color(0.5, 0.1, 0.02) })
     );
-    lip.position.z = 0.05;
-    this.furnace.add(lip);
-    const tunnel = new THREE.Mesh(new THREE.CylinderGeometry(this.mouthR, this.mouthR, 26, 36, 1, true), this.tunnel);
-    tunnel.rotation.x = -Math.PI / 2;
-    tunnel.position.z = -13;
-    this.furnace.add(tunnel);
-    const fire = new THREE.Mesh(new THREE.CircleGeometry(this.mouthR + 0.1, 44), this.fire);
-    fire.position.z = -25.5;
-    this.furnace.add(fire);
-    // brick plinth under the drum, down to the floor
-    const plinthTex = brickTexture(31);
-    plinthTex.repeat.set(1.5, 2);
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(76, 200, 60), new THREE.MeshStandardMaterial({ map: plinthTex, color: 0x8a7464, roughness: 0.95 }));
-    plinth.name = 'plinth';
-    plinth.position.set(0, -34 - 100, -27);
-    this.furnace.add(plinth);
+    collar.position.z = 0.4;
+    this.furnace.add(collar);
+    const mouth = new THREE.Mesh(new THREE.CircleGeometry(this.mouthR, 48), this.mouth);
+    mouth.position.z = 0.05;
+    mouth.name = 'mouth';
+    this.furnace.add(mouth);
+    // the drum stands on a dark steel frame
+    const legGeos: THREE.BufferGeometry[] = [];
+    for (const x of [-DRUM_R * 0.7, DRUM_R * 0.7])
+      for (const z of [-8, -46]) {
+        const g = new THREE.BoxGeometry(4, 200, 4);
+        g.translate(x, -DRUM_R - 100, z);
+        legGeos.push(g);
+      }
+    const legs = new THREE.Mesh(mergeGeometries(legGeos), new THREE.MeshStandardMaterial({ color: 0x1e1c1b, roughness: 0.6, metalness: 0.7 }));
+    legs.name = 'plinth';
+    this.furnace.add(legs);
   }
 
   private buildWindow(): void {
     const w = this.windowHalf.x;
     const h = this.windowHalf.y;
     const skyPlane = new THREE.Mesh(new THREE.PlaneGeometry(w * 2, h * 2), this.sky);
-    skyPlane.position.z = -2;
+    skyPlane.position.z = -0.8;
     this.windowGroup.add(skyPlane);
     // frame and bars: dark iron
     const iron = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, metalness: 0.6 });
@@ -341,7 +361,8 @@ export class Workshop {
     // a few finished pieces on the sill, catching the moon
     const tints = ['#7fd8b8', '#6f93ff', '#cdeee2'];
     const geos = shelfPieces();
-    const xs = [-w + 4, w * 0.15, w + 2];
+    // the middle of the sill stays free: that is where today's piece will stand
+    const xs = [-w - 4, -w + 9, w + 5];
     geos.forEach((g, i) => {
       const m = new THREE.Mesh(g, coldGlassMaterial(this.room3, new THREE.Color(tints[i]!).convertSRGBToLinear()));
       m.position.set(xs[i]!, -h - t, 12 + (i % 2) * 4);
@@ -351,23 +372,20 @@ export class Workshop {
   }
 
   private buildBench(): void {
-    // Sal's bench: a heavy plank on steel legs, its near end under Sal, running off to the right
+    // Sal's bench: a scorched wooden block on short iron feet, standing on the end of the marver
     const wood = woodTexture();
-    wood.repeat.set(3, 1);
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(90, 4.5, 18), new THREE.MeshStandardMaterial({ map: wood, color: 0xa08066, roughness: 0.75 }));
-    seat.position.set(38, -2.25, 0);
+    wood.repeat.set(1, 1);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(30, 2, 16), new THREE.MeshStandardMaterial({ map: wood, color: 0xd0a07a, roughness: 0.7 }));
+    seat.position.set(4, -1, 0);
     this.bench.add(seat);
     const legMat = new THREE.MeshStandardMaterial({ color: 0x34302d, roughness: 0.45, metalness: 0.85 });
     const legs: THREE.BufferGeometry[] = [];
-    for (const x of [2, 74])
-      for (const z of [-7, 7]) {
-        const g = new THREE.BoxGeometry(3, 120, 3);
-        g.translate(x, -64.5, z);
+    for (const x of [-7, 15])
+      for (const z of [-5.5, 5.5]) {
+        const g = new THREE.BoxGeometry(2.4, 2, 2.4);
+        g.translate(x, -3, z);
         legs.push(g);
       }
-    const rail = new THREE.BoxGeometry(76, 2.5, 2.5);
-    rail.translate(38, -40, 7);
-    legs.push(rail);
     this.bench.add(new THREE.Mesh(mergeGeometries(legs), legMat));
   }
 
@@ -375,16 +393,16 @@ export class Workshop {
     const steelTex = steelTexture();
     steelTex.repeat.set(2, 1);
     const top = new THREE.Mesh(
-      new THREE.BoxGeometry(70, 3, 46),
-      new THREE.MeshStandardMaterial({ map: steelTex, color: 0x5d636b, roughness: 0.38, metalness: 1.0, envMapIntensity: 0.9 })
+      new THREE.BoxGeometry(TABLE_X, 3, TABLE_Z),
+      new THREE.MeshStandardMaterial({ map: steelTex, color: 0x484a4e, roughness: 0.52, metalness: 0.92, envMapIntensity: 0.75 })
     );
     top.name = 'marverTop';
     top.position.y = -1.5;
     this.table.add(top);
     const legMat = new THREE.MeshStandardMaterial({ color: 0x2c2a28, roughness: 0.5, metalness: 0.8 });
     const legs: THREE.BufferGeometry[] = [];
-    for (const x of [-31, 31])
-      for (const z of [-19, 19]) {
+    for (const x of [-TABLE_X / 2 + 4, TABLE_X / 2 - 4])
+      for (const z of [-TABLE_Z / 2 + 4, TABLE_Z / 2 - 4]) {
         const g = new THREE.BoxGeometry(3, 120, 3);
         g.translate(x, -63, z);
         legs.push(g);
@@ -417,37 +435,23 @@ export class Workshop {
     this.stage.updateMatrixWorld(true);
     const toLocal = (p: THREE.Vector3) => this.stage.worldToLocal(p.clone());
     const mouthL = toLocal(l.mouth);
-    // the furnace faces the room, turned a little toward the piece
     this.furnace.position.copy(mouthL);
-    this.furnace.rotation.set(0, -0.32, 0);
+    // its mouth points at the working spot, not at us: we see the drum at an angle and the mouth
+    // as an opening with depth, which is what keeps it from reading as a lamp
+    const workL = toLocal(l.work);
+    this.furnace.rotation.set(0, Math.atan2(workL.x - mouthL.x, workL.z - mouthL.z) - 0.42, 0);
     const wallZ = mouthL.z - 56;
     this.room.position.set(0, 0, wallZ);
     const floorLocalY = l.floorY;
     const floor = this.room.getObjectByName('floor');
     if (floor) floor.position.y = floorLocalY;
-    const plinth = this.furnace.getObjectByName('plinth');
-    if (plinth) {
-      // from under the drum down to the floor
-      const top = -34;
-      const bottom = floorLocalY - mouthL.y;
-      plinth.scale.y = Math.max(0.05, (top - bottom) / 200);
-      plinth.position.y = (top + bottom) / 2;
-    }
     // window on the back wall
     const winL = toLocal(l.window);
     this.windowGroup.position.set(winL.x, winL.y, wallZ + 1.5);
     // Sal's bench: the seat top at Sal's feet, running away to stage right
     const seatL = toLocal(l.seat);
     this.bench.position.copy(seatL);
-    this.bench.position.x -= 8;
-    this.bench.rotation.set(0, 0.1, 0);
-    // scale the bench legs to reach the floor
-    const legs = this.bench.children[1];
-    if (legs) {
-      const reach = seatL.y - floorLocalY;
-      legs.scale.y = Math.max(0.1, reach / 124.5);
-      legs.position.y = (1 - legs.scale.y) * -4.5;
-    }
+    this.bench.rotation.set(0, 0.15, 0);
     // marver table under the piece, world-aligned with the pipe
     this.table.position.set(l.tableCenter.x, l.tableY, l.tableCenter.z);
     const tableLegs = this.table.children[1];
@@ -456,7 +460,7 @@ export class Workshop {
       tableLegs.scale.y = Math.max(0.1, reach / 123);
       tableLegs.position.y = (1 - tableLegs.scale.y) * -3;
     }
-    this.tableBox.setFromCenterAndSize(new THREE.Vector3(l.tableCenter.x, l.tableY, l.tableCenter.z), new THREE.Vector3(70, 1, 46));
+    this.tableBox.setFromCenterAndSize(new THREE.Vector3(l.tableCenter.x, l.tableY, l.tableCenter.z), new THREE.Vector3(TABLE_X, 1, TABLE_Z));
     const railLegs = this.rails.children[0];
     if (railLegs) railLegs.position.y = 0;
     this.stage.updateMatrixWorld(true);
@@ -511,14 +515,19 @@ export class Workshop {
     return out.copy(this.sillTop).applyMatrix4(this.windowGroup.matrixWorld);
   }
 
-  update(time: number, furnaceBoost: number): void {
-    this.fire.uniforms['uTime']!.value = time;
-    this.tunnel.uniforms['uTime']!.value = time;
-    this.fire.uniforms['uBoost']!.value = furnaceBoost;
-    this.tunnel.uniforms['uBoost']!.value = furnaceBoost;
+  private readonly camLocal = new THREE.Vector3();
+
+  update(time: number, furnaceBoost: number, camera: THREE.Camera): void {
+    const u = this.mouth.uniforms;
+    u['uTime']!.value = time;
+    u['uBoost']!.value = furnaceBoost;
+    u['uR']!.value = this.mouthR;
+    this.furnace.updateMatrixWorld();
+    this.camLocal.copy(camera.position);
+    (u['uCam']!.value as THREE.Vector3).copy(this.furnace.worldToLocal(this.camLocal));
     const flicker = 0.88 + 0.08 * Math.sin(time * 7.3) + 0.05 * Math.sin(time * 17.1 + 1.3) + 0.03 * Math.sin(time * 3.1);
-    this.furnaceLight.intensity = 9000 * flicker * furnaceBoost;
-    this.fill.intensity = 1600 * flicker * furnaceBoost;
+    this.furnaceLight.intensity = FURNACE_I * flicker * furnaceBoost;
+    this.fill.intensity = FILL_I * flicker * furnaceBoost;
     (this.furnacePool.material as THREE.MeshBasicMaterial).opacity = 0.5 * flicker;
   }
 

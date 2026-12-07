@@ -161,7 +161,7 @@ export type FakeReddit = RedditPort & {
   posts: { id: string; title: string; postData: PostData; asUser: boolean; shareImageUrl: string | null }[];
   comments: { id: string; parentId: string; text: string; asUser: boolean; imageUrl: string | null }[];
   flairs: { username: string; text: string }[];
-  uploads: { mediaId: string; mediaUrl: string; bytes: number }[];
+  uploads: { mediaId: string; mediaUrl: string; dataUrl: string }[];
   /** Net votes per post id; posts without an entry count 1 (their author's own vote). Delete a post to make it vanish. */
   scores: Map<string, number>;
   /** Make the next call of that kind fail, to exercise the "Reddit said no" paths. */
@@ -194,10 +194,10 @@ export function fakeReddit(): FakeReddit {
     uploads,
     scores,
     failNext,
-    async submitDailyPost({ title, postData }) {
+    async submitDailyPost({ title, postData, shareImageUrl }) {
       trip('post');
       const t = thing('t3');
-      posts.push({ id: t.id, title, postData, asUser: false, shareImageUrl: null });
+      posts.push({ id: t.id, title, postData, asUser: false, shareImageUrl: shareImageUrl ?? null });
       scores.set(t.id, 1);
       return t;
     },
@@ -233,7 +233,7 @@ export function fakeReddit(): FakeReddit {
     async uploadImage(dataUrl): Promise<UploadedImage> {
       trip('upload');
       const id = `img${uploads.length + 1}`;
-      const asset = { mediaId: id, mediaUrl: `https://i.redd.it/${id}.png`, bytes: dataUrl.length };
+      const asset = { mediaId: id, mediaUrl: `https://i.redd.it/${id}.png`, dataUrl };
       uploads.push(asset);
       return { mediaId: asset.mediaId, mediaUrl: asset.mediaUrl };
     },
@@ -257,7 +257,7 @@ export function memoryDeps(scene: () => MemoryScene, options: { now?: () => numb
       const s = scene();
       return {
         postId: s.postId,
-        subredditName: 'gaffer_local',
+        subredditName: 'glowblown_local',
         postData: s.postData,
         viewer: async () => s.viewer,
       };

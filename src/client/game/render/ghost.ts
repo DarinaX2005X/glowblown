@@ -33,6 +33,7 @@ uniform float uAlpha;
 uniform float uDone;
 uniform vec3 uLine;
 uniform vec3 uCold;
+uniform vec3 uCenter;
 varying float vS;
 varying float vU;
 varying vec3 vWorld;
@@ -44,16 +45,21 @@ void main() {
   if (!gl_FrontFacing) N = -N;
   float c = abs(dot(N, V));
   float edge = pow(1.0 - c, 3.0);
-  // eight dashes per side along the meridian, with short gaps like a drawing
-  float dash = smoothstep(0.06, 0.1, abs(fract(vS * 8.0) - 0.5));
+  // dashes around the outline as the eye sees it: sixteen around, eight per side, like the drawing
+  vec3 camR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  vec3 camU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+  vec3 d = vWorld - uCenter;
+  float a = atan(dot(d, camU), dot(d, camR) * 0.6);
+  float dash = smoothstep(0.1, 0.16, abs(fract(a / 6.2831853 * 16.0) - 0.5));
   float reach = texture2D(uReach, vec2(vU, 0.5)).r;
-  float rim = smoothstep(0.55, 0.92, 1.0 - c);
-  vec3 col = uLine * (rim * dash * 0.55 + edge * 0.08);
-  // a faint glass body: the window caught on its surface
+  float rim = smoothstep(0.72, 0.96, 1.0 - c);
+  vec3 col = uLine * (rim * mix(0.12, 0.42, dash) + edge * 0.05);
+  // a faint glass body: the window and the furnace caught on its surface
   vec3 R = reflect(-V, N);
-  col += vec3(0.45, 0.6, 0.85) * windowSeen(vWorld, R) * 0.18;
+  col += vec3(0.45, 0.6, 0.85) * windowSeen(vWorld, R) * 0.3;
+  col += vec3(1.0, 0.55, 0.25) * mouthSeen(vWorld, R) * 0.25;
   // filled bands of the order light up in cold glass green
-  col += uCold * reach * (0.05 + 0.55 * rim + 0.22 * edge) * (0.7 + 0.3 * dash);
+  col += uCold * reach * (0.06 + 0.7 * rim + 0.25 * edge);
   col *= uAlpha;
   col = mix(col, col * 0.4, uDone);
   gl_FragColor = vec4(col, 1.0);
@@ -107,6 +113,7 @@ export class Ghost {
         uDone: { value: 0 },
         uLine: { value: new THREE.Color('#f4eee6').convertSRGBToLinear() },
         uCold: { value: new THREE.Color('#8fe0c8').convertSRGBToLinear().multiplyScalar(1.4) },
+        uCenter: { value: new THREE.Vector3() },
       },
       transparent: true,
       blending: THREE.AdditiveBlending,
@@ -224,6 +231,20 @@ export class Ghost {
     this.writeReach();
   }
 
+  /** Lights the bands from the simulation's own comparison (LiveFit.reached, 0..255 per target sample). */
+  updateReachFrom(reached: ArrayLike<number>, k: number): void {
+    const m = reached.length;
+    if (m < 2) return;
+    for (let i = 0; i < ROWS; i++) {
+      const u = (i / (ROWS - 1)) * (m - 1);
+      const a = Math.floor(u);
+      const b = Math.min(m - 1, a + 1);
+      const want = ((reached[a]! + (reached[b]! - reached[a]!) * (u - a)) / 255) * (this.r[i]! < 0.6 ? 0 : 1);
+      this.reach[i] = this.reach[i]! + (want - this.reach[i]!) * k;
+    }
+    this.writeReach();
+  }
+
   private writeReach(): void {
     for (let i = 0; i < ROWS; i++) {
       const v = Math.round(Math.max(0, Math.min(1, this.reach[i]!)) * 255);
@@ -233,6 +254,12 @@ export class Ghost {
       this.reachData[i * 4 + 3] = 255;
     }
     this.reachTex.needsUpdate = true;
+  }
+
+  /** World centre of the vessel, for the dashes around its outline. */
+  updateCenter(): void {
+    this.group.updateWorldMatrix(true, false);
+    (this.mat.uniforms['uCenter']!.value as THREE.Vector3).set(this.length * 0.5, 0, 0).applyMatrix4(this.group.matrixWorld);
   }
 
   setAlpha(a: number, done = 0): void {

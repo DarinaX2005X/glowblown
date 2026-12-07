@@ -1,71 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import type { AttemptResponse, ChallengeResponse, InitResponse, LeaderboardResponse, PostData } from '../shared/api';
+import type { AttemptResponse, ChallengeResponse, CommentResponse } from '../shared/api';
 import { addDays, todayKey } from '../shared/day';
-import { postDataSize } from '../shared/postdata';
-import { generateOrder, SIM_VERSION, type GestureLog } from '../shared/sim';
-import { fakeReddit, memoryDeps, memoryStore, type MemoryScene } from './adapters/memory';
-import { createApp } from './app';
-
-const T0 = Date.UTC(2026, 11, 12, 10, 0, 0);
-
-function world() {
-  let now = T0;
-  const store = memoryStore(() => now);
-  const reddit = fakeReddit();
-  let scene: MemoryScene = { postId: null, postData: null, viewer: { userId: 't2_alice', username: 'alice' } };
-  const deps = memoryDeps(() => scene, { store, reddit, now: () => now });
-  const app = createApp(deps);
-  return {
-    store,
-    reddit,
-    app,
-    setNow: (ms: number) => {
-      now = ms;
-    },
-    setScene: (s: Partial<MemoryScene>) => {
-      scene = { ...scene, ...s };
-    },
-    async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; json: T }> {
-      const res = await app.request(path, {
-        method,
-        headers: { 'content-type': 'application/json' },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      });
-      return { status: res.status, json: (await res.json()) as T };
-    },
-  };
-}
-
-async function dailyPost(w: ReturnType<typeof world>) {
-  await w.call('POST', '/internal/scheduler/daily-post', {});
-  const post = w.reddit.posts.at(-1);
-  if (!post) throw new Error('no post');
-  w.setScene({ postId: post.id, postData: post.postData });
-  return post;
-}
-
-function masterLog(day: string): GestureLog {
-  return generateOrder(day).master;
-}
+import { SIM_VERSION, type GestureLog } from '../shared/sim';
+import type {
+  CommentPreviewResponse,
+  FlairResponse,
+  GhostResponse,
+  ImageResponse,
+  InitResponse,
+  LeaderboardResponse,
+  PostData,
+} from './contract-next';
+import { postDataSize } from './core/postdata';
+import { dailyPost, DAY_MS, masterLog, open, pngDataUrl, T0, world } from './test-world';
 
 describe('daily post', () => {
-  it('is created once per UTC day whatever calls it', async () => {
+  it('is created once per UTC day whatever calls it, with its Workshop talk pinned', async () => {
     const w = world();
     await w.call('POST', '/internal/scheduler/daily-post', {});
     await w.call('POST', '/internal/scheduler/daily-post', {});
     await w.call('POST', '/internal/menu/daily-post', {});
     await w.call('POST', '/internal/triggers/on-app-upgrade', {});
-    expect(w.reddit.posts).toHaveLength(1);
-    const post = w.reddit.posts[0]!;
+    const daily = w.reddit.posts.filter((p) => p.postData.kind === 'daily');
+    expect(daily).toHaveLength(1);
+    const post = daily[0]!;
     expect(post.asUser).toBe(false);
-    expect(post.postData.kind).toBe('daily');
     expect(post.postData.day).toBe(todayKey(T0));
     expect(postDataSize(post.postData)).toBeLessThanOrEqual(2048);
-    expect(post.title).toMatch(/^Gaffer #\d+ · /);
+    expect(post.title).toMatch(/^Glowblown #\d+ · /);
 
-    w.setNow(T0 + 86_400_000);
+    // The pinned comment is the app's, made once, and carries the prompt of the day.
+    const pinned = w.reddit.comments.filter((c) => c.parentId === post.id);
+    expect(pinned).toHaveLength(1);
+    expect(pinned[0]!.asUser).toBe(false);
+    expect(pinned[0]!.text).toMatch(/^\*\*Workshop talk:\*\* /);
+
+    w.setNow(T0 + DAY_MS);
     await w.call('POST', '/internal/scheduler/daily-post', {});
-    expect(w.reddit.posts).toHaveLength(2);
+    expect(w.reddit.posts.filter((p) => p.postData.kind === 'daily')).toHaveLength(2);
+    expect(w.store.keysWithoutTtl()).toEqual([]);
   });
 
   it('can be recreated after a moderator deletes it', async () => {
@@ -73,7 +46,19 @@ describe('daily post', () => {
     const post = await dailyPost(w);
     await w.call('POST', '/internal/triggers/on-post-delete', { type: 'PostDelete', postId: post.id });
     await w.call('POST', '/internal/menu/daily-post', {});
-    expect(w.reddit.posts).toHaveLength(2);
+    expect(w.reddit.posts.filter((p) => p.postData.kind === 'daily')).toHaveLength(2);
+    // Deleting twice is harmless.
+    await w.call('POST', '/internal/triggers/on-post-delete', { type: 'PostDelete', postId: post.id });
+    expect(w.store.keysWithoutTtl()).toEqual([]);
+  });
+
+  it('survives Reddit refusing the post and tries again on the next call', async () => {
+    const w = world();
+    w.reddit.failNext.post = true;
+    await w.call('POST', '/internal/scheduler/daily-post', {});
+    expect(w.reddit.posts).toHaveLength(0);
+    await w.call('POST', '/internal/scheduler/daily-post', {});
+    expect(w.reddit.posts.filter((p) => p.postData.kind === 'daily')).toHaveLength(1);
   });
 });
 
@@ -85,6 +70,7 @@ describe('attempts', () => {
     const init = await w.call<InitResponse>('GET', '/api/init');
     expect(init.status).toBe(200);
     expect(init.json.order.day).toBe(day);
+    expect(init.json.talk.prompt.length).toBeGreaterThan(10);
 
     const log = masterLog(day);
     const first = await w.call<AttemptResponse>('POST', '/api/attempt', { log, client: { score: 0, hash: '' } });
@@ -102,11 +88,12 @@ describe('attempts', () => {
 
     // Bob plays worse; alice stays first.
     w.setNow(T0 + 20_000);
-    w.setScene({ viewer: { userId: 't2_bob', username: 'bob' } });
+    w.as('bob');
     await w.call('POST', '/api/attempt', { log: early, client: { score: 0, hash: '' } });
     const board = await w.call<LeaderboardResponse>('GET', '/api/leaderboard');
+    expect(board.json.scope).toBe('day');
     expect(board.json.top.map((r) => r.username)).toEqual(['alice', 'bob']);
-    expect(board.json.me?.rank).toBe(2);
+    expect(board.json.me).toMatchObject({ rank: 2, username: 'bob' });
 
     expect(w.store.keysWithoutTtl()).toEqual([]);
   });
@@ -132,61 +119,108 @@ describe('attempts', () => {
   it('lets logged-out players play without storing anything personal', async () => {
     const w = world();
     await dailyPost(w);
-    w.setScene({ viewer: { userId: null, username: null } });
+    w.anonymous();
     const res = await w.call<AttemptResponse>('POST', '/api/attempt', { log: masterLog(todayKey(T0)) });
     expect(res.json).toMatchObject({ stored: false, rank: null });
     const shelf = await w.call('GET', '/api/shelf');
     expect(shelf.status).toBe(401);
+    expect((await w.call('POST', '/api/image', { image: pngDataUrl() })).status).toBe(401);
   });
 
   it('counts the streak only for the order of the current day', async () => {
     const w = world();
     for (let d = 0; d < 3; d++) {
-      w.setNow(T0 + d * 86_400_000);
+      w.setNow(T0 + d * DAY_MS);
       await dailyPost(w);
-      const res = await w.call<AttemptResponse>('POST', '/api/attempt', { log: masterLog(todayKey(T0 + d * 86_400_000)) });
+      const res = await w.call<AttemptResponse>('POST', '/api/attempt', { log: masterLog(todayKey(T0 + d * DAY_MS)) });
       expect(res.json.streak).toBe(d + 1);
     }
     // Skipping a day resets it.
-    w.setNow(T0 + 5 * 86_400_000);
+    w.setNow(T0 + 5 * DAY_MS);
     await dailyPost(w);
-    const res = await w.call<AttemptResponse>('POST', '/api/attempt', { log: masterLog(todayKey(T0 + 5 * 86_400_000)) });
+    const res = await w.call<AttemptResponse>('POST', '/api/attempt', { log: masterLog(todayKey(T0 + 5 * DAY_MS)) });
     expect(res.json.streak).toBe(1);
   });
 });
 
-describe('social actions', () => {
-  it('creates one challenge post from the player and counts answers to it', async () => {
+describe('challenge and ghost', () => {
+  it('posts one challenge from the player, keeps the rival run as a ghost and counts answers', async () => {
     const w = world();
     await dailyPost(w);
     const day = todayKey(T0);
     const noPiece = await w.call('POST', '/api/challenge', { day });
     expect(noPiece.status).toBe(409);
-    await w.call('POST', '/api/attempt', { log: masterLog(day) });
+    const log = masterLog(day);
+    await w.call('POST', '/api/attempt', { log });
+
     const a = await w.call<ChallengeResponse>('POST', '/api/challenge', { day });
     const b = await w.call<ChallengeResponse>('POST', '/api/challenge', { day });
     expect(a.json.postId).toBe(b.json.postId);
     const challenge = w.reddit.posts.find((p) => p.id === a.json.postId)!;
     expect(challenge.asUser).toBe(true);
+    // No card came from the player: the post gets the server's silhouette card.
+    expect(challenge.shareImageUrl).toMatch(/^https:\/\/i\.redd\.it\//);
     const data: PostData = challenge.postData;
     expect(data.kind).toBe('challenge');
     expect(postDataSize(data)).toBeLessThanOrEqual(2048);
+    expect(w.reddit.comments.some((c) => c.parentId === challenge.id && /Workshop talk/.test(c.text))).toBe(true);
 
-    w.setScene({ postId: challenge.id, postData: data, viewer: { userId: 't2_bob', username: 'bob' } });
+    // Bob opens the challenge post: the ghost is alice's run exactly as she posted it.
+    w.as('bob');
+    open(w, challenge.id);
     w.setNow(T0 + 60_000);
-    await w.call('POST', '/api/attempt', { log: masterLog(day) });
+    const ghost = await w.call<GhostResponse>('GET', '/api/ghost');
+    expect(ghost.json).toMatchObject({ ok: true, kind: 'rival', username: 'alice' });
+    expect(ghost.json.log).toEqual(log);
+    expect(ghost.json.score).toBeGreaterThan(0);
+
+    await w.call('POST', '/api/attempt', { log });
     const init = await w.call<InitResponse>('GET', '/api/init');
     expect(init.json.challenge).toMatchObject({ from: 'alice', answers: 1 });
+    const board = await w.call<LeaderboardResponse>('GET', '/api/leaderboard?scope=post');
+    expect(board.json).toMatchObject({ scope: 'post', players: 1 });
+    expect(board.json.top[0]).toMatchObject({ username: 'bob', rank: 1 });
+
+    // Deleting the challenge post removes everything scoped to it, and alice may challenge again.
+    await w.call('POST', '/internal/triggers/on-post-delete', { type: 'PostDelete', postId: challenge.id });
+    expect(await w.store.get(`ghost:${challenge.id}`)).toBeUndefined();
+    expect(await w.store.zCard(`answers:${challenge.id}`)).toBe(0);
+    expect(w.store.keysWithoutTtl()).toEqual([]);
+    w.as('alice');
+    w.setNow(T0 + 120_000);
+    const again = await w.call<ChallengeResponse>('POST', '/api/challenge', { day });
+    expect(again.json.postId).not.toBe(challenge.id);
   });
 
-  it('comments the score as the player, replying to one pinned app comment', async () => {
+  it('serves the master as the ghost of a daily post, and the first place on request', async () => {
+    const w = world();
+    await dailyPost(w);
+    const day = todayKey(T0);
+    const master = await w.call<GhostResponse>('GET', '/api/ghost');
+    expect(master.json).toMatchObject({ kind: 'master', outcome: 'intact' });
+    expect(master.json.log).toEqual(masterLog(day));
+    // With nobody on the board, "top" falls back to the master.
+    expect((await w.call<GhostResponse>('GET', '/api/ghost?who=top')).json.kind).toBe('master');
+    await w.call('POST', '/api/attempt', { log: masterLog(day) });
+    const top = await w.call<GhostResponse>('GET', '/api/ghost?who=top');
+    expect(top.json).toMatchObject({ kind: 'top', username: 'alice' });
+  });
+});
+
+describe('score comment, card and flair', () => {
+  it('comments the score as the player under the pinned thread, with the piece in blocks', async () => {
     const w = world();
     const post = await dailyPost(w);
     const day = todayKey(T0);
     await w.call('POST', '/api/attempt', { log: masterLog(day) });
+
+    const preview = await w.call<CommentPreviewResponse>('GET', '/api/comment/preview');
+    expect(preview.json.text).toMatch(/^Glowblown No\. \d+ · .+ · \d+% · \d+ heats?/);
+    expect(preview.json.text).toMatch(/[▁▂▃▄▅▆▇█]{6}/);
+
     await w.call('POST', '/api/comment', { day });
     await w.call('POST', '/api/comment', { day });
-    w.setScene({ viewer: { userId: 't2_bob', username: 'bob' } });
+    w.as('bob');
     w.setNow(T0 + 60_000);
     await w.call('POST', '/api/attempt', { log: masterLog(day) });
     await w.call('POST', '/api/comment', { day });
@@ -196,15 +230,56 @@ describe('social actions', () => {
     expect(pinned[0]!.parentId).toBe(post.id);
     expect(replies).toHaveLength(2);
     expect(replies.every((r) => r.parentId === pinned[0]!.id)).toBe(true);
+    expect(replies[0]!.text).toBe(preview.json.text);
+    expect(w.store.keysWithoutTtl()).toEqual([]);
   });
 
-  it('sets flair only when asked', async () => {
+  it('uploads a card, attaches only that card, and refuses anything else', async () => {
+    const w = world();
+    await dailyPost(w);
+    const day = todayKey(T0);
+    await w.call('POST', '/api/attempt', { log: masterLog(day) });
+
+    expect((await w.call('POST', '/api/image', { image: 'not an image' })).status).toBe(400);
+    expect((await w.call('POST', '/api/image', { image: pngDataUrl(8, 8) })).status).toBe(400);
+    expect((await w.call('POST', '/api/image', { image: `data:image/png;base64,${'A'.repeat(900_000)}` })).status).toBe(400);
+    // Only the server's own silhouette card of the daily post was uploaded so far, nothing of these.
+    expect(w.reddit.uploads).toHaveLength(1);
+
+    const up = await w.call<ImageResponse>('POST', '/api/image', { image: pngDataUrl() });
+    expect(up.status).toBe(200);
+    expect(up.json.mediaUrl).toMatch(/^https:\/\/i\.redd\.it\//);
+    // Another player cannot use alice's card, and an invented link is refused.
+    w.as('bob');
+    w.setNow(T0 + 60_000);
+    await w.call('POST', '/api/attempt', { log: masterLog(day) });
+    expect((await w.call('POST', '/api/comment', { day, image: up.json.mediaUrl })).status).toBe(400);
+    expect((await w.call('POST', '/api/comment', { day, image: 'https://evil.example/x.png' })).status).toBe(400);
+
+    w.as('alice');
+    w.setNow(T0 + 120_000);
+    const comment = await w.call<CommentResponse>('POST', '/api/comment', { day, image: up.json.mediaUrl });
+    expect(comment.status).toBe(200);
+    expect(w.reddit.comments.find((c) => c.id === comment.json.commentId)?.imageUrl).toBe(up.json.mediaUrl);
+    const ch = await w.call<ChallengeResponse>('POST', '/api/challenge', { day, image: up.json.mediaUrl });
+    expect(w.reddit.posts.find((p) => p.id === ch.json.postId)?.shareImageUrl).toBe(up.json.mediaUrl);
+
+    // Reddit refusing the upload says so and posts nothing.
+    w.setNow(T0 + 180_000);
+    w.reddit.failNext.upload = true;
+    expect((await w.call('POST', '/api/image', { image: pngDataUrl() })).status).toBe(403);
+    expect(w.store.keysWithoutTtl()).toEqual([]);
+  });
+
+  it('sets flair with the rank and the number of whole pieces, only when asked', async () => {
     const w = world();
     await dailyPost(w);
     await w.call('POST', '/api/attempt', { log: masterLog(todayKey(T0)) });
     expect(w.reddit.flairs).toHaveLength(0);
-    const res = await w.call<{ ok: true; text: string }>('POST', '/api/flair', {});
-    expect(res.json.text).toBe('Apprentice');
-    expect(w.reddit.flairs).toEqual([{ username: 'alice', text: 'Apprentice' }]);
+    const res = await w.call<FlairResponse>('POST', '/api/flair', {});
+    expect(res.json).toMatchObject({ text: 'Apprentice · 1 piece', rank: 'Apprentice', pieces: 1 });
+    expect(w.reddit.flairs).toEqual([{ username: 'alice', text: 'Apprentice · 1 piece' }]);
+    w.reddit.failNext.flair = true;
+    expect((await w.call('POST', '/api/flair', {})).status).toBe(403);
   });
 });
