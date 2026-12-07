@@ -138,7 +138,7 @@
   .wk-intro { left: 5%; right: auto; bottom: 7%; width: min(440px, 34%); --fly-x: -4%; --fly-y: -55vh; --fly-s: 0.5; }
   .wk-introsheet .order__name { font-size: clamp(40px, 3.8cqi, 56px); }
   .wk-introsheet { --pad: var(--s-5); gap: var(--s-4); padding-top: var(--s-5); }
-  .wk-result { left: auto; right: 6%; top: 50%; bottom: auto; width: min(430px, 34%); transform: translateY(-50%); animation-name: wk-rise-wide; }
+  .wk-result { left: auto; right: 6%; top: 50%; bottom: auto; width: min(460px, 36%); transform: translateY(-50%); animation-name: wk-rise-wide; }
   @keyframes wk-rise-wide { from { opacity: 0; transform: translateY(calc(-50% + var(--s-6))) rotate(-1deg); } }
   .wk-rsheet { --pad: var(--s-5); gap: var(--s-4); padding-top: var(--s-5); }
   .wk-rsheet__drawing, .wk-rsheet__drawing svg { width: 112px; height: 140px; }

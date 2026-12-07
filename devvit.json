@@ -78,5 +78,8 @@
   "scripts": {
     "dev": "vite build --watch",
     "build": "vite build"
+  },
+  "marketingAssets": {
+    "icon": "assets/icon-1024.png"
   }
 }
