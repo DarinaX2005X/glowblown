@@ -260,7 +260,7 @@ function HintWord({ hint, words, desktop }: { hint: { x: number; y: number; r: n
   );
 }
 
-function Intro({ order, seen, desktop, leaving }: { order: Order; seen: ReadonlySet<string>; desktop: boolean; leaving: boolean }) {
+export function Intro({ order, seen, desktop, leaving }: { order: Order; seen: ReadonlySet<string>; desktop: boolean; leaving: boolean }) {
   const g = GLASS_INFO[order.glass];
   const draw = desktop ? { width: 150, height: 168 } : { width: 124, height: 140 };
   const drawing = drawingSvg({ order: orderProfile(order), ...draw, pad: 4, dims: true, label: esc(`${order.title}, drawn in half section`) });

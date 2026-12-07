@@ -15,6 +15,7 @@ import { World, type Anchor } from './input/world';
 import { Coach, type FinishState, type Hint } from './hud/coach';
 import { drawingSvg, glowColor, heatAmount } from './hud/kit';
 import { drainEvents, orderProfile, pieceProfile, readout, type Readout } from './hud/readout';
+import { setLoadStage } from './hud/loading';
 import { createGovernor, initialTier, type Tier } from './quality';
 import type { Scene } from './scene';
 
@@ -132,7 +133,11 @@ export class Workshop {
 
   /** Loads three.js and the scene, binds the hands, starts the frame loop. */
   async init(): Promise<void> {
+    setLoadStage('modules');
     const { createScene } = await import('./scene');
+    setLoadStage('build');
+    // let the loading screen paint the new stage before the long synchronous build
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
     const scene = createScene(this.canvas, 'medium');
     const tier: Tier = initialTier(scene.gl);
     scene.setTier(tier);
@@ -171,7 +176,9 @@ export class Workshop {
     workshopAudio.armOnGesture();
     // the poster stays up while the shaders compile in parallel; the first frames then draw
     // without stalls instead of freezing on each new program
+    setLoadStage('shaders');
     await scene.ready;
+    setLoadStage('ready');
     if (this.stopped) return;
     this.last = performance.now();
     this.raf = requestAnimationFrame(this.frame);

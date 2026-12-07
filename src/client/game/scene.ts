@@ -186,7 +186,7 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   // the rival in a race: the same glass, see-through, on a faint pipe just behind the player's
   const rival = new GlassMesh(envRT.texture, pipeline.rtRefr.texture, room);
   for (const k of ['uScene', 'uRes', 'uView'] as const) rival.outerMat.uniforms[k] = glass.outerMat.uniforms[k]!;
-  rival.outerMat.uniforms['uAlpha']!.value = 0.5;
+  rival.outerMat.uniforms['uAlpha']!.value = 0.42;
   rival.outerMat.transparent = true;
   rival.outerMat.depthWrite = false;
   rival.outer.layers.set(LAYER_GLASS);
@@ -197,7 +197,8 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
   rivalSpin.add(rival.group);
   const rivalPipe = new THREE.Mesh(
     new THREE.CylinderGeometry(0.9, 0.9, 120, 10, 1).rotateZ(Math.PI / 2).translate(-60.5, 0, 0),
-    new THREE.MeshBasicMaterial({ color: 0x8a8480, transparent: true, opacity: 0.22, depthWrite: false })
+    // a dark steel silhouette: it reads as a second blowpipe, not as a shaft of light
+    new THREE.MeshBasicMaterial({ color: 0x2a2420, transparent: true, opacity: 0.6, depthWrite: false })
   );
   rivalGroup.add(rivalPipe);
   rivalGroup.visible = false;
@@ -564,13 +565,13 @@ export function createScene(canvas: HTMLCanvasElement, tier: Tier): Scene {
     rivalSpin.rotation.x = -rivalFrame.angle;
     const { R } = subject();
     const tall = camera.aspect < 0.8;
-    const back = Math.max(R * (tall ? 3 : 2.4), 10);
-    const right = tall ? R * 0.45 + 1 : R * 1.5 + 3;
-    // away from the camera and to the furnace side: beside the player's piece on screen, smaller,
-    // never over the order slip in the top-left corner
+    const back = Math.max(R * (tall ? 2.2 : 2.4), tall ? 8 : 10);
+    const right = tall ? -R * 0.5 : R * 1.5 + 3;
+    // away from the camera, smaller. Desktop: to the furnace side, beside the player's piece.
+    // Phone: below and behind it, over the table, where neither slip (top corners) nor Sal sits
     rivalGroup.position.set(
       -Math.sin(shot.yaw) * back + Math.cos(shot.yaw) * right,
-      R * 0.35 + 1,
+      tall ? -(R * 1.05 + 1.5) : R * 0.35 + 1,
       -Math.cos(shot.yaw) * back - Math.sin(shot.yaw) * right
     );
     rivalGroup.rotation.set(0, 0, -Math.min(rivalFrame.tilt, 0.6));

@@ -166,10 +166,15 @@ function Workshop() {
     return () => window.clearTimeout(t);
   }, [running]);
 
+  // the first order is already taped up on the loading screen: the HUD's copy takes its place
+  // without an entrance, until that order flies to its pin
+  const [quietIntro, setQuietIntro] = useState(true);
+  if (quietIntro && snap?.armed) setQuietIntro(false);
+
   const resultOpen = shown !== null && snap?.stage === 'done';
 
   return (
-    <main className={`expanded wk scene-host${resultOpen ? ' has-result' : ''}`}>
+    <main className={`expanded wk scene-host${resultOpen ? ' has-result' : ''}${quietIntro ? ' has-poster' : ''}`}>
       <canvas ref={canvas} className="wk-canvas" />
       <div ref={layer} className="wk-touch" />
       {snap && order && !resultOpen && (
@@ -192,12 +197,7 @@ function Workshop() {
         />
       )}
       {init && <Race workshop={shop} init={init} />}
-      {!posterGone && order && !failure && <Poster order={order} leaving={running} />}
-      {!snap && !failure && (
-        <p className="t-label q2 wk-wait" aria-live="polite">
-          Lighting the furnace
-        </p>
-      )}
+      {!posterGone && !failure && <Poster order={order} leaving={running} />}
       {failure && (
         <div className="wk-wait wk-wait--failed" role="alert">
           <p className="t-label">{failure}</p>

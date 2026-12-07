@@ -1,13 +1,18 @@
-// While three.js and the workshop load, the screen already shows the workshop itself: a baked frame
-// of the same 3D scene (the one the feed post stands on), placed so the pipe's end and Sal land
-// where the live camera will put them, with the hot drop drawn on the pipe at its live size. When
-// the scene's first frames are out the poster fades and nothing in the shot moves.
+// The first screen, shown while the order, three.js and the workshop load (long on a first visit).
+// It says at once what this is: the Glowblown sign and one line about the game over the workshop
+// itself, out of focus; today's order already taped where the live scene will show it; and a gather
+// of glass on the pipe end, at the place and size of the live drop, that grows and heats up with
+// the real loading stages (hud/loading.ts), its gauge a dimension line of the drawing. When the
+// first frames are out the workshop comes into focus under it and the screen dissolves; the
+// order stays where it is (the HUD's own copy sits exactly beneath).
 
-import { useMemo } from 'react';
-import { createSession, type Order } from '../../../shared/sim';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import type { Order } from '../../../shared/sim';
 import { BAKED, type Family } from '../../splash/baked';
-import { esc, glassGroup } from './kit';
-import { pieceProfile } from './readout';
+import { Intro } from './Hud';
+import { glowColor } from './kit';
+import { LOAD_STAGES, loadProgress, loadStageIndex, subscribeLoad } from './loading';
+import { seenTechniques } from '../input/persist';
 
 /**
  * The live working shot (render/camera.ts shotFor), measured from the scene's own anchors at a
@@ -51,7 +56,10 @@ function familyOf(w: number, h: number): Family {
   return a >= 1.6 ? 'wide' : a >= 1 ? 'square' : 'tall';
 }
 
-export function Poster({ order, leaving }: { order: Order; leaving: boolean }) {
+/** Gauge share to the gather: it starts as a small dull-red gob and ends a full, bright drop. */
+const tempAt = (p: number) => 560 + 560 * p;
+
+export function Poster({ order, leaving }: { order: Order | null; leaving: boolean }) {
   const view = useMemo(() => {
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -68,23 +76,77 @@ export function Poster({ order, leaving }: { order: Order; leaving: boolean }) {
     const scale = Math.max(dLive / dBake, h / bake.h);
     const ox = Math.min(0, live.tip.x - tip0[0] * scale);
     const oy = Math.min(0, live.tip.y - tip0[1] * scale);
-    const mouth = { x: tip0[0] * scale + ox, y: tip0[1] * scale + oy };
-    // the drop lies along the pipe toward its free end, as large as the live one
-    const ang = (Math.atan2(tip1[1] - tip0[1], tip1[0] - tip0[0]) * 180) / Math.PI - 90;
-    const piece = pieceProfile(createSession(order));
-    const kr = live.r / Math.max(0.5, ...piece.rings.map((r) => r.r));
-    const drop = glassGroup({ profile: piece, id: 'poster', temp: 1080, scale: kr, pipe: 0, sag: -kr * 0.2 });
-    const svg = `<svg class="wk-poster__drop" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${esc(`A hot drop on the blowpipe, ready for ${order.title}`)}"><g transform="translate(${mouth.x.toFixed(1)} ${mouth.y.toFixed(1)}) rotate(${ang.toFixed(1)})">${drop}</g></svg>`;
+    const ang = Math.atan2(tip1[1] - tip0[1], tip1[0] - tip0[0]);
     return {
       src: `/splash/workshop-${family}.webp`,
       img: { left: ox, top: oy, width: bake.w * scale, height: bake.h * scale },
-      svg,
+      tip: live.tip,
+      r: live.r,
+      ang,
+      desktop: matchMedia('(pointer: fine)').matches,
+      wide: w / h >= 1,
     };
-  }, [order]);
+  }, []);
+  const seen = useMemo(() => seenTechniques(), []);
+  const stage = useSyncExternalStore(subscribeLoad, loadStageIndex);
+  const label = LOAD_STAGES[stage]!.label;
+  const steps = LOAD_STAGES.length - 1;
+
+  // the gauge and the gather follow the clock between stage changes: CSS variables, no renders
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const paint = () => {
+      raf = requestAnimationFrame(paint);
+      const el = root.current;
+      if (!el) return;
+      const p = loadProgress(performance.now());
+      el.style.setProperty('--p', p.toFixed(4));
+      el.style.setProperty('--gather', glowColor(tempAt(p)) ?? '#5e1206');
+    };
+    paint();
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  const R = view.r;
   return (
-    <div className={`wk-poster${leaving ? ' is-leaving' : ''}`}>
-      <img className="wk-poster__frame" src={view.src} alt="" style={view.img} decoding="async" />
-      <div className="wk-poster__stage" dangerouslySetInnerHTML={{ __html: view.svg }} />
+    <div ref={root} className={`wk-poster wk-load${leaving ? ' is-leaving' : ''}${view.wide ? ' is-wide' : ''}`} role="status" aria-live="polite">
+      <img className="wk-poster__frame wk-load__frame" src={view.src} alt="" style={view.img} decoding="async" />
+      <div className="wk-load__veil" aria-hidden="true" />
+      <header className="wk-load__brand">
+        <img className="wk-load__logo" src="/brand/logo-color.svg" alt="Glowblown" width={190} height={31} />
+        <p className="wk-load__line">Blow a glass ornament with one finger. Sal the salamander keeps your glass hot.</p>
+      </header>
+      {/* the gather on the pipe end, where the live drop will be */}
+      <div
+        className="wk-load__pipe"
+        aria-hidden="true"
+        style={{ left: view.tip.x, top: view.tip.y, ['--R' as string]: `${R.toFixed(1)}px`, transform: `rotate(${view.ang}rad)` }}
+      >
+        <span className="wk-load__rod" />
+        <span className="wk-load__drop">
+          <i />
+        </span>
+        <span className="wk-load__embers">
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
+      <div className="wk-load__gauge" style={{ left: view.tip.x + R * 0.9, top: view.tip.y + R * 1.25 }}>
+        {/* a dimension line of the drawing: one tick per real stage, the heat runs along it */}
+        <div className="wk-load__ruler" aria-hidden="true">
+          <span className="wk-load__fill" />
+          {Array.from({ length: steps + 1 }, (_, i) => (
+            <span key={i} className={`wk-load__tick${i <= stage ? ' is-done' : ''}`} style={{ left: `${(i * 100) / steps}%` }} />
+          ))}
+        </div>
+        <p className="wk-load__stage">
+          <span>{label}</span>
+          <span className="num">{Math.min(stage + 1, steps)} of {steps}</span>
+        </p>
+      </div>
+      {order && <Intro order={order} seen={seen} desktop={view.desktop} leaving={false} />}
     </div>
   );
 }

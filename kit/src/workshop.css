@@ -115,6 +115,87 @@
 .wk-poster__stage { position: absolute; z-index: 2; inset: 0; }
 .wk-poster__frame { position: absolute; z-index: 1; max-width: none; display: block; }
 .wk-poster__drop { display: block; overflow: visible; }
+
+/* ---------- loading: the workshop out of focus, the sign, a gather heating up on the pipe ---------- */
+/* --gather: the glow colour of the drop (kit heat ramp); --heat stays the HUD's 0..1 light */
+.wk-load { --p: 0; --gather: #5e1206; }
+.wk-load__frame { filter: blur(10px) brightness(0.55) saturate(0.85); }
+.wk-load__veil {
+  position: absolute; inset: 0; z-index: 1;
+  background:
+    radial-gradient(ellipse 70% 45% at 70% 40%, rgb(255 120 40 / 0.1), transparent 70%),
+    linear-gradient(180deg, rgb(14 9 7 / 0.88) 0%, rgb(14 9 7 / 0.35) 26%, rgb(14 9 7 / 0.2) 50%, rgb(14 9 7 / 0.75) 100%);
+}
+.wk-load__brand {
+  position: absolute; z-index: 2; left: 0; right: 0; top: max(var(--s-6), env(safe-area-inset-top));
+  display: grid; justify-items: center; gap: var(--s-3); padding: 0 var(--s-5); text-align: center;
+  animation: wk-in var(--m-flow) var(--ease-flow) both;
+}
+.wk-load__logo { display: block; width: min(232px, 60vw); height: auto; filter: drop-shadow(0 2px 14px rgb(5 3 2 / 0.9)); }
+.wk-load__line { margin: 0; max-width: 30ch; font: var(--t-body); color: var(--c-text); text-wrap: balance; text-shadow: 0 1px 2px rgb(5 3 2 / 0.95), 0 2px 14px rgb(5 3 2 / 0.85); }
+
+/* the pipe runs in from the left; its end and the gather sit where the live ones will */
+.wk-load__pipe { position: absolute; z-index: 2; width: 0; height: 0; transform-origin: 0 0; }
+.wk-load__rod {
+  position: absolute; right: 0; top: calc(var(--R) * -0.12); width: 150vmax; height: calc(var(--R) * 0.24);
+  background: linear-gradient(180deg, #7a746e, #2e2925 42%, #121010);
+}
+.wk-load__rod::after {
+  content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: calc(var(--R) * 1.1);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--gather) 70%, transparent));
+}
+.wk-load__drop {
+  position: absolute; left: calc(var(--R) * -0.08); top: calc(var(--R) * -0.95); width: calc(var(--R) * 1.9); height: calc(var(--R) * 1.9);
+  border-radius: 50% 54% 52% 50% / 50% 50% 54% 52%;
+  transform-origin: 0 50%; scale: calc(0.4 + 0.6 * var(--p));
+  background:
+    radial-gradient(circle at 44% 40%, #fff6dc 0%, color-mix(in srgb, var(--gather) 55%, #fff1cc) 24%, var(--gather) 58%, color-mix(in srgb, var(--gather) 50%, #2b0703) 90%, #3a0a04 100%);
+  box-shadow: 0 0 calc(var(--R) * 0.7) calc(var(--R) * 0.06) color-mix(in srgb, var(--gather) 50%, transparent), inset calc(var(--R) * -0.12) calc(var(--R) * -0.1) calc(var(--R) * 0.3) rgb(60 10 4 / 0.55);
+  animation: wk-load-glow 2.2s ease-in-out infinite alternate;
+}
+/* the one sharp window glint that makes it wet glass */
+.wk-load__drop i {
+  position: absolute; left: 26%; top: 18%; width: 22%; height: 13%; border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(255 255 250 / 0.95), rgb(255 255 250 / 0));
+  transform: rotate(-24deg);
+}
+@keyframes wk-load-glow { from { filter: brightness(0.92); } to { filter: brightness(1.12); } }
+.wk-load__embers { position: absolute; left: calc(var(--R) * 0.6); top: calc(var(--R) * -0.6); width: 0; height: 0; }
+.wk-load__embers i {
+  position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #ffc06c; box-shadow: 0 0 6px 1px rgb(255 150 60 / 0.8);
+  opacity: 0; animation: wk-load-ember 2.6s ease-out infinite;
+}
+.wk-load__embers i:nth-child(2) { left: calc(var(--R) * 0.35); animation-delay: 0.9s; animation-duration: 3.1s; }
+.wk-load__embers i:nth-child(3) { left: calc(var(--R) * -0.25); animation-delay: 1.7s; animation-duration: 2.3s; }
+@keyframes wk-load-ember {
+  0% { opacity: 0; transform: translate(0, 0); }
+  15% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(var(--R) * 0.3), calc(var(--R) * -1.6)); }
+}
+
+/* the gauge: a dimension line with one tick per real loading stage */
+.wk-load__gauge { position: absolute; z-index: 2; width: min(240px, 62vw); transform: translateX(-50%); display: grid; gap: var(--s-2); justify-items: center; }
+.wk-load__ruler { position: relative; width: 100%; height: 12px; }
+.wk-load__ruler::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgb(244 238 230 / 0.3); }
+.wk-load__fill {
+  position: absolute; left: 0; top: calc(50% - 1.5px); height: 3px; width: calc(var(--p) * 100%); border-radius: 2px;
+  background: linear-gradient(90deg, #a1210b, var(--gather)); box-shadow: 0 0 8px var(--gather);
+}
+.wk-load__tick { position: absolute; top: 0; bottom: 0; width: 1px; margin-left: -0.5px; background: rgb(244 238 230 / 0.35); }
+.wk-load__tick.is-done { background: var(--gather); }
+.wk-load__stage { margin: 0; display: flex; gap: var(--s-3); align-items: baseline; font: var(--t-label); color: var(--c-text); white-space: nowrap; text-shadow: 0 1px 2px rgb(5 3 2 / 0.95), 0 2px 12px rgb(5 3 2 / 0.85); }
+.wk-load__stage .num { color: var(--c-text-quiet); font-variant-numeric: tabular-nums; }
+/* while the loading screen still covers the scene the HUD's copy of the order sits under its own:
+   no entrance, so the two coincide when the screen dissolves */
+.wk.has-poster .wk-hud .wk-intro { animation: none; }
+.wk-load .wk-intro { z-index: 3; }
+.wk-load.is-wide .wk-load__brand { top: var(--s-7); gap: var(--s-4); }
+.wk-load.is-wide .wk-load__logo { width: min(340px, 26vw); }
+.wk-load.is-wide .wk-load__line { font-size: 19px; max-width: 34ch; }
+.wk-load.is-wide .wk-load__gauge { width: 300px; }
+@media (prefers-reduced-motion: reduce) {
+  .wk-load__drop, .wk-load__embers i, .wk-load__brand { animation: none; }
+}
 /* the waiting word is a strip of tape on the poster */
 .wk-wait {
   position: absolute; z-index: 4; left: 50%; bottom: max(var(--s-7), env(safe-area-inset-bottom)); transform: translateX(-50%) rotate(-1.5deg);

@@ -100,7 +100,11 @@ export function Race({ workshop, init }: Props) {
         return;
       }
       el.style.opacity = '';
-      el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y - a.r - 8)}px) translate(-50%, -100%)`;
+      // on a phone the rival hangs below the player's piece: its name goes under it
+      const below = window.innerWidth < window.innerHeight * 0.8;
+      el.style.transform = below
+        ? `translate(${Math.round(a.x)}px, ${Math.round(a.y + a.r + 8)}px) translate(-50%, 0)`
+        : `translate(${Math.round(a.x)}px, ${Math.round(a.y - a.r - 8)}px) translate(-50%, -100%)`;
     };
     follow();
     return () => cancelAnimationFrame(raf);

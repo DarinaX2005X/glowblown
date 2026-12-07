@@ -52,6 +52,34 @@
 .af-room .plank__row { padding-bottom: 30px; }
 .af-room .plank__row small { bottom: -26px; }
 
+/* the day a piece was blown is written out whole: "Mon, Dec 7", never cut */
+.af-detail .tblock { grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr); }
+.af-detail .tblock dd { overflow: visible; text-overflow: clip; font-size: 16px; }
+
+/* A phone shows the whole wall down to the floor. Below the paper the room goes on: more shelf
+   boards on the bricks, and at the foot the scorched work counter, lit from the furnace off to the
+   right. Painted behind everything (the room scrolls over it), nothing here moves. */
+@media (max-width: 899px) {
+  .af-room.screen {
+    background:
+      /* furnace light on the counter from the right */
+      radial-gradient(60% 22% at 100% 100%, rgb(255 120 40 / 0.2), transparent 70%),
+      radial-gradient(40% 9% at 80% calc(100% - 128px), rgb(255 150 70 / 0.16), transparent 70%),
+      /* the counter: lit front edge, top, and its dark face */
+      linear-gradient(180deg, transparent calc(100% - 132px), rgb(255 226 190 / 0.22) calc(100% - 132px) calc(100% - 131px), #5a463a calc(100% - 131px) calc(100% - 124px), #3a2b23 calc(100% - 124px) calc(100% - 118px), rgb(0 0 0 / 0.5) calc(100% - 118px) calc(100% - 114px), #22180f calc(100% - 114px), #120c09),
+      repeating-linear-gradient(90deg, transparent 0 86px, rgb(0 0 0 / 0.28) 86px 88px),
+      /* the furnace's warmth climbing the bricks above the counter (the wall shows through) */
+      radial-gradient(90% 30% at 90% calc(100% - 132px), rgb(255 110 40 / 0.12), transparent 75%),
+      radial-gradient(70% 55% at 50% 0%, transparent, rgb(12 9 8 / 0.35)),
+      linear-gradient(180deg, rgb(12 9 8 / 0.5), rgb(12 9 8 / 0.74) 46%, rgb(12 9 8 / 0.62) 80%);
+    background-repeat: no-repeat;
+    background-size: 100% 100%, 100% 100%, 100% 100%, 100% 112px, 100% 100%, 100% 100%, 100% 100%;
+    background-position: 0 0, 0 0, 0 0, 0 100%, 0 0, 0 0, 0 0;
+  }
+  /* the week's plank stands low on the wall, just over the counter, the chosen piece above it */
+  .af-room .af-planks { align-content: end; padding-bottom: 150px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .af-room.screen { animation: none; }
 }
