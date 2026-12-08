@@ -1,7 +1,7 @@
 // Orders of the server: the order of a day (generated, or on a community Sunday the week's winning
 // commission) and the order a post plays.
 
-import { todayKey, weekday, type DayKey } from '../../shared/day';
+import { dayNumber, todayKey, weekday, type DayKey } from '../../shared/day';
 import { generateOrder, SIM_VERSION, type Order } from '../../shared/sim';
 import { retagOrder } from './commission-store';
 import { expiry, K } from './keys';
@@ -30,7 +30,8 @@ function parseStored(raw: string | undefined): StoredOrder | null {
  */
 export async function getDayOrder(deps: Deps, day: DayKey): Promise<DayOrder> {
   const cached = parseStored(await deps.store.get(K.order(day)));
-  if (cached) return { order: cached.order, by: cached.by ?? null };
+  // The order number follows the current numbering even for orders cached before it changed.
+  if (cached) return { order: { ...cached.order, dayNumber: dayNumber(day) }, by: cached.by ?? null };
 
   let order: Order | null = null;
   let by: OrderAuthor | null = null;
