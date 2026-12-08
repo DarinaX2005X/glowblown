@@ -28,6 +28,12 @@
 </p>
 
 <p align="center">
+  <a href="https://www.youtube.com/watch?v=7lxpA1m0CUw"><img src="docs/readme/trailer.webp" width="720" alt="The opening of the Glowblown trailer: Sal breathes fire on a drop of molten glass, and the drop flies into the phone where the game runs inside a Reddit post"></a>
+  <br>
+  <a href="https://www.youtube.com/watch?v=7lxpA1m0CUw"><b>Watch the 50-second trailer with sound on YouTube</b></a>
+</p>
+
+<p align="center">
   <img src="docs/readme/loop-piece.webp" width="720" alt="A whole piece in the workshop: the order ticket flies to its pin, the drop is blown and turned, Sal breathes fire on it, the pipe tips to draw it out, the stripes twist into a bell, it cools to clear glass on the windowsill and the order comes back marked 100 percent">
   <br>
   <sub>Captured from the running game at 1.5× speed. The gestures here are the order's own master run, played through the live workshop.</sub>
