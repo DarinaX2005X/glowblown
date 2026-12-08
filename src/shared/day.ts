@@ -4,7 +4,7 @@
 export type DayKey = string;
 
 /** Glowblown #1 is the first public day. Earlier days get numbers <= 0 (development only). */
-export const EPOCH_DAY: DayKey = '2026-12-08';
+export const EPOCH_DAY: DayKey = '2026-12-01';
 
 /** How many past days stay playable and stored (Devvit Rules: user data at most ~30 days). */
 export const DAYS_KEPT = 30;

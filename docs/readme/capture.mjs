@@ -358,5 +358,84 @@ if (want('cover-fire')) {
   await ctx.close();
 }
 
+// 12. Studio frames for the cover: the same scene drawn at full resolution (no pixel budget), the
+//     order's outline hidden, and the camera's view cropped around the glass (setViewOffset), so the
+//     close-up is rendered, not enlarged. Saved 2x supersampled; compose.mjs scales it down.
+const STUDIO = { tag: 's', w: 1200, h: 800, dpr: 4, touch: false };
+async function studio(page, zoom, dx = 0, dy = 0) {
+  await page.evaluate(async ({ zoom, dx, dy }) => {
+    const q = await import('/game/quality.ts');
+    for (const t of Object.values(q.TIER_SETTINGS)) { t.dpr = 4; t.maxPixels = 1e8; }
+    for (let i = 0; i < q.SCALE_STEPS.length; i++) q.SCALE_STEPS[i] = 1;
+    window.dispatchEvent(new Event('resize'));
+    const d = window.wk.scene._debug;
+    d.ghost.visible = false;
+    window.__frame = () => {
+      // the anchor is projected through the camera: measure it on the full view
+      d.camera.clearViewOffset();
+      d.camera.updateMatrixWorld();
+      const g = window.wk.scene.anchor('glass');
+      const W = innerWidth, H = innerHeight, w = W / zoom, h = H / zoom;
+      d.camera.setViewOffset(W, H, Math.max(0, Math.min(W - w, g.x + dx - w / 2)), Math.max(0, Math.min(H - h, g.y + dy - h / 2)), w, h);
+    };
+    window.__frame();
+  }, { zoom, dx, dy });
+  await wait(700);
+}
+const STUDIO_SHOTS = [
+  // id, query, log: 'master' | 'finished' | 'idle', ticks or ms, zoom, dx, dy
+  ['studio-bauble', 'day=2026-12-15', 'master', [470, 560, 640, 760], 2.4, 30, 10],
+  ['studio-fire', 'day=2026-12-08', 'master', [330, 400, 820], 1.7, 120, -10],
+  ['studio-cool', 'day=2026-12-04', 'finished', [300, 900, 1600, 2400], 2.3, 20, 10],
+  ['studio-cooling', 'day=2026-12-04', 'cooling', [0, 250, 600, 1000], 2.2, 20, 10],
+  ['studio-cooling-bauble', 'day=2026-12-15', 'cooling', [0, 250, 600, 1000], 2.3, 20, 10],
+];
+for (const [id, q, mode, marks, zoom, dx, dy] of STUDIO_SHOTS) {
+  if (!want(id)) continue;
+  const day = q.slice(4);
+  const j = await init(`${q}&user=x`);
+  const m = j.order.master;
+  const live = mode === 'finished' ? { v: 1, day, ev: m.ev, tick: m.endTick, finished: true, savedAt: Date.now() } : null;
+  const ctx = await browser.newContext({ viewport: { width: STUDIO.w, height: STUDIO.h }, deviceScaleFactor: STUDIO.dpr });
+  await ctx.addInitScript(({ live }) => {
+    localStorage.setItem('glowblown:apprentice', '1');
+    localStorage.setItem('glowblown:seen', JSON.stringify(['breath', 'spin', 'fire', 'jacks', 'tilt', 'marver']));
+    if (live) localStorage.setItem('glowblown:live', JSON.stringify(live));
+  }, { live });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => console.log('pageerror', e.message));
+  await page.goto(`${origin}/game.html?user=${fresh('z')}&${q}`);
+  await page.waitForFunction(() => !!window.wk?.current?.session && !!window.wk.scene, null, { timeout: 60000 });
+  await hideHud(page);
+  const t0 = Date.now();
+  await studio(page, zoom, dx, dy);
+  if (mode === 'master') {
+    await autopilot(page, m);
+    for (const t of marks) {
+      await untilTick(page, t);
+      await page.evaluate(() => window.__frame());
+      await shot(page, `${id}-${t}`);
+    }
+  } else if (mode === 'cooling') {
+    // the master's piece is finished live; the frames catch it between molten and clear
+    await autopilot(page, m);
+    await page.waitForFunction(() => window.wk.current.stage !== 'play', null, { timeout: 90000, polling: 16 });
+    const t1 = Date.now();
+    for (const ms of marks) {
+      while (Date.now() - t1 < ms) await wait(10);
+      await page.evaluate(() => window.__frame());
+      await shot(page, `${id}-${ms}`);
+    }
+  } else {
+    for (const ms of marks) {
+      while (Date.now() - t0 < ms) await wait(20);
+      await page.evaluate(() => window.__frame());
+      await shot(page, `${id}-${ms}`);
+    }
+  }
+  console.log(id, 'canvas', await page.evaluate(() => document.querySelector('canvas').width));
+  await ctx.close();
+}
+
 await browser.close();
 console.log('done');
