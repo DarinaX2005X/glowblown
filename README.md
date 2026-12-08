@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <b>Play it on Reddit:</b> DEMO_POST_URL in <a href="https://www.reddit.com/r/glowblown_dev">r/glowblown_dev</a> &nbsp;&nbsp; <a href="https://developers.reddit.com/apps/glowblown">App page on Reddit</a>
+  <b>Play it on Reddit:</b> <a href="https://www.reddit.com/r/glowblown_dev">today's order in r/glowblown_dev</a> &nbsp;&nbsp; <a href="https://developers.reddit.com/apps/glowblown">App page on Reddit</a>
 </p>
 
 <p align="center">
