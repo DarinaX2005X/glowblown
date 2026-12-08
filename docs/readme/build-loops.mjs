@@ -36,7 +36,7 @@ for (const [id, from, to, speed, file] of LOOPS) {
   fs.writeFileSync(list, lines.join('\n'));
   const out = path.join(here, file);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list,
-    '-vf', `setpts=PTS/${speed},fps=12,scale=720:-1:flags=lanczos`,
-    '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '72', '-compression_level', '6', out], { stdio: 'inherit' });
+    '-vf', `setpts=PTS/${speed},fps=20,scale=720:-1:flags=lanczos`,
+    '-loop', '0', '-c:v', 'libwebp_anim', '-quality', '90', '-compression_level', '6', out], { stdio: 'inherit' });
   console.log(file, Math.round(fs.statSync(out).size / 1024), 'KB');
 }
