@@ -49,8 +49,17 @@ export function createInternal(deps: Deps): Hono {
         name: 'datePostForm',
         form: {
           title: 'Post the order of a date',
-          description: 'Creates the post of a past day (up to 29 days back) for practice.',
-          fields: [{ type: 'string', name: 'day', label: 'Date (YYYY-MM-DD, UTC)', required: true }],
+          description: 'Creates the post of a past day (up to 29 days back) for practice. To remake the post of today, enter the date of today and tick the box.',
+          fields: [
+            { type: 'string', name: 'day', label: 'Date (YYYY-MM-DD, UTC)', required: true },
+            {
+              type: 'boolean',
+              name: 'replace',
+              label: 'Replace the existing post for this date',
+              helpText: 'Makes a new post and points the date at it, even if the old one is still up. The old post is left for you to remove.',
+              defaultValue: false,
+            },
+          ],
           acceptLabel: 'Post',
         },
         data: { day: yesterday },
@@ -59,13 +68,14 @@ export function createInternal(deps: Deps): Hono {
   });
 
   internal.post('/form/date-post', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { day?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { day?: unknown; replace?: unknown } | null;
+    const replace = body?.replace === true;
     const day = typeof body?.day === 'string' ? body.day.trim() : '';
     if (!isDayKey(day) || !isPlayableDay(day, todayKey(deps.now()))) {
       return c.json<UiResponse>({ showToast: 'Pick a date from the last 30 days, written as YYYY-MM-DD.' });
     }
     try {
-      return c.json<UiResponse>(toUi(await ensureDailyPost(deps, day)));
+      return c.json<UiResponse>(toUi(await ensureDailyPost(deps, day, { replace })));
     } catch (error) {
       console.error('[form] date post failed', error);
       return c.json<UiResponse>({ showToast: 'Could not create the post. Check the app logs.' });

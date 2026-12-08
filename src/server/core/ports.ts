@@ -65,6 +65,8 @@ export type RedditPort = {
   snoovatarUrl(username: string): Promise<string | null>;
   /** Net votes of a post, or null if it is gone, removed or Reddit could not say. */
   postScore(postId: string): Promise<number | null>;
+  /** True only when Reddit confirms the post was removed by a moderator or deleted; any doubt gives false. */
+  postGone(postId: string): Promise<boolean>;
   /** Uploads a card (data URL) through media.upload. */
   uploadImage(dataUrl: string): Promise<UploadedImage>;
 };

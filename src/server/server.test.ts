@@ -53,6 +53,54 @@ describe('daily post', () => {
     expect(w.store.keysWithoutTtl()).toEqual([]);
   });
 
+  it('makes a new post when the post of the day was removed, and keeps the results', async () => {
+    const w = world();
+    const first = await dailyPost(w);
+    const day = todayKey(T0);
+    const dailyPosts = () => w.reddit.posts.filter((p) => p.postData.kind === 'daily');
+    // Without a removal the menu is idempotent.
+    await w.call('POST', '/internal/menu/daily-post', {});
+    expect(dailyPosts()).toHaveLength(1);
+    w.reddit.removed.add(first.id);
+    await w.call('POST', '/internal/menu/daily-post', {});
+    expect(dailyPosts()).toHaveLength(2);
+    const second = dailyPosts()[1]!;
+    expect(w.store.keysWithoutTtl()).toEqual([]);
+    // The new post is the day's post now: asking again does nothing.
+    await w.call('POST', '/internal/menu/daily-post', {});
+    await w.call('POST', '/internal/scheduler/daily-post', {});
+    expect(dailyPosts()).toHaveLength(2);
+    expect((await w.store.hGetAll(`daily:${day}`)).postId).toBe(second.id);
+    // Removing the old post's record later does not touch the day's key.
+    await w.call('POST', '/internal/triggers/on-post-delete', { type: 'PostDelete', postId: first.id });
+    expect((await w.store.hGetAll(`daily:${day}`)).postId).toBe(second.id);
+  });
+
+  it('replaces a live post only when the form asks for it', async () => {
+    const w = world();
+    const first = await dailyPost(w);
+    const day = todayKey(T0);
+    const dailyPosts = () => w.reddit.posts.filter((p) => p.postData.kind === 'daily');
+    await w.call('POST', '/internal/form/date-post', { day, replace: false });
+    await w.call('POST', '/internal/form/date-post', { day });
+    expect(dailyPosts()).toHaveLength(1);
+    await w.call('POST', '/internal/form/date-post', { day, replace: true });
+    expect(dailyPosts()).toHaveLength(2);
+    const second = dailyPosts()[1]!;
+    expect(second.id).not.toBe(first.id);
+    expect((await w.store.hGetAll(`daily:${day}`)).postId).toBe(second.id);
+    // The old post stays as it was.
+    expect(w.reddit.removed.has(first.id)).toBe(false);
+    // A past day works the same way.
+    const past = addDays(day, -1);
+    await w.call('POST', '/internal/form/date-post', { day: past });
+    await w.call('POST', '/internal/form/date-post', { day: past });
+    expect(dailyPosts()).toHaveLength(3);
+    await w.call('POST', '/internal/form/date-post', { day: past, replace: true });
+    expect(dailyPosts()).toHaveLength(4);
+    expect(w.store.keysWithoutTtl()).toEqual([]);
+  });
+
   it('survives Reddit refusing the post and tries again on the next call', async () => {
     const w = world();
     w.reddit.failNext.post = true;

@@ -46,13 +46,18 @@ export type EnsureResult ={ status: 'created' | 'exists' | 'busy'; postId: strin
  * Creates the post of `day` unless it already exists. Safe to call from the hourly cron, the
  * moderator menu and install/upgrade triggers at the same time: one caller wins the lock.
  */
-export async function ensureDailyPost(deps: Deps, day: DayKey): Promise<EnsureResult> {
+export async function ensureDailyPost(deps: Deps, day: DayKey, opts: { replace?: boolean } = {}): Promise<EnsureResult> {
   const { store } = deps;
   const key = K.daily(day);
   const now = deps.now();
   const existing = await store.hGetAll(key);
-  if (existing.postId) return { status: 'exists', postId: existing.postId, url: existing.url ?? null, day };
-  if (existing.lock && now - Number(existing.lock) > LOCK_STALE_MS) await store.hDel(key, ['lock']);
+  if (existing.postId) {
+    // A post a moderator removed (or that was deleted) does not count; `replace` skips the check.
+    const gone = opts.replace ? true : await deps.reddit.postGone(existing.postId).catch(() => false);
+    if (!gone) return { status: 'exists', postId: existing.postId, url: existing.url ?? null, day };
+    // The lock of the earlier creation is still there; this caller takes it over.
+    await store.hDel(key, ['lock']);
+  } else if (existing.lock && now - Number(existing.lock) > LOCK_STALE_MS) await store.hDel(key, ['lock']);
   const won = await store.hSetNX(key, 'lock', String(now));
   if (won !== 1) return { status: 'busy', postId: null, url: null, day };
   await store.expire(key, TTL_SEC);
@@ -76,7 +81,9 @@ export async function ensureDailyPost(deps: Deps, day: DayKey): Promise<EnsureRe
     await store.hDel(key, ['lock']);
     throw error;
   }
+  // Only the day's key moves: attempts and the leaderboard are keyed by day, so the old post's results stay.
   await store.hSet(key, { postId: post.id, url: post.url });
+  await store.hDel(key, ['lock']);
   await store.expire(key, TTL_SEC);
   await store.hSet(K.post(post.id), { kind: 'daily', day });
   await store.expire(K.post(post.id), TTL_SEC);

@@ -11,6 +11,7 @@ import { StrictMode, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import { createRoot } from 'react-dom/client';
 import { context, requestExpandedMode } from '@devvit/web/client';
 import type { LeaderboardResponse, PostData, PreviewResponse } from '../../shared/api';
+import { dayNumber } from '../../shared/day';
 import { parsePostData, readExtras, type DailyExtras, type PostNote } from '../../shared/postdata';
 import { decodeProfile } from '../../shared/sim/codec';
 import { GLASS_INFO, type Outcome, type Technique } from '../../shared/sim/types';
@@ -188,7 +189,7 @@ function Splash() {
   const label =
     post.kind === 'challenge'
       ? `Glowblown challenge from u/${post.from.username}: ${post.title}`
-      : `Glowblown, order No. ${post.dayNumber}: ${post.title}`;
+      : `Glowblown, order No. ${dayNumber(post.day)}: ${post.title}`;
 
   return (
     <main ref={host} className="inline splash">
@@ -218,7 +219,7 @@ function Papers({ post, extras, L, preview, board, target, piece }: PapersProps)
   const order = useMemo(() => toKit(target), [target]);
   const yours = useMemo(() => toKit(piece), [piece]);
   const box = L.sheet;
-  const no = post.dayNumber;
+  const no = dayNumber(post.day);
   const d = L.density;
   const glass = GLASS_INFO[post.glass];
   const glassLine = glass ? `${glass.name}, ${glass.line.toLowerCase()}` : post.glass;

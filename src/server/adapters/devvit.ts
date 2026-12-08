@@ -80,6 +80,15 @@ const redditPort: RedditPort = {
     }
   },
 
+  async postGone(postId) {
+    try {
+      const post = await reddit.getPostById(assertPostId(postId));
+      return post.removed || post.isRemoved() || post.removedByCategory === 'moderator' || post.removedByCategory === 'deleted';
+    } catch {
+      return false;
+    }
+  },
+
   async uploadImage(dataUrl) {
     const asset = await media.upload({ url: dataUrl, type: 'image' });
     return { mediaId: asset.mediaId, mediaUrl: asset.mediaUrl };
