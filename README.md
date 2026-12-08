@@ -27,10 +27,10 @@
   <b>Play it on Reddit:</b> <a href="https://www.reddit.com/r/glowblown_dev">today's order in r/glowblown_dev</a> &nbsp;&nbsp; <a href="https://developers.reddit.com/apps/glowblown">App page on Reddit</a>
 </p>
 
+https://github.com/user-attachments/assets/7f24c3f0-82fb-4fc0-a233-b626d25fe55a
+
 <p align="center">
-  <a href="https://www.youtube.com/watch?v=7lxpA1m0CUw"><img src="docs/readme/trailer.webp" width="720" alt="The opening of the Glowblown trailer: Sal breathes fire on a drop of molten glass, and the drop flies into the phone where the game runs inside a Reddit post"></a>
-  <br>
-  <a href="https://www.youtube.com/watch?v=7lxpA1m0CUw"><b>Watch the 50-second trailer with sound on YouTube</b></a>
+  <a href="https://www.youtube.com/watch?v=7lxpA1m0CUw">The same trailer on YouTube</a>
 </p>
 
 <p align="center">
