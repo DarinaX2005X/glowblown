@@ -55,6 +55,13 @@
         "location": "subreddit",
         "forUserType": "moderator",
         "endpoint": "/internal/menu/pick-commission"
+      },
+      {
+        "label": "Glowblown: delete this post",
+        "description": "Deletes this Glowblown post for everyone",
+        "location": "post",
+        "forUserType": "moderator",
+        "endpoint": "/internal/menu/delete-post"
       }
     ]
   },

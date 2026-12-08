@@ -12,6 +12,7 @@ import type {
   PostData,
   PreviewResponse,
 } from './contract-next';
+import { getDayOrder } from './core/orders';
 import { postDataSize } from './core/postdata';
 import { dailyPost, DAY_MS, masterLog, open, pngDataUrl, T0, world } from './test-world';
 
@@ -343,5 +344,47 @@ describe('score comment, card and flair', () => {
     expect(w.reddit.flairs).toEqual([{ username: 'alice', text: 'Apprentice · 1 piece' }]);
     w.reddit.failNext.flair = true;
     expect((await w.call('POST', '/api/flair', {})).status).toBe(403);
+  });
+});
+
+describe('deleting a Glowblown post from the menu', () => {
+  it('deletes the app post, frees the day for a new post and keeps the results', async () => {
+    const w = world();
+    const post = await dailyPost(w);
+    const day = todayKey(T0);
+    await w.store.zAdd(`board:${day}`, { member: 't2_alice', score: 5 });
+    const res = await w.call<{ showToast: { text: string } }>('POST', '/internal/menu/delete-post', { location: 'post', targetId: post.id });
+    expect(res.json.showToast.text).toBe('Post deleted');
+    expect(w.reddit.deleted.has(post.id)).toBe(true);
+    expect(await w.store.hGetAll(`daily:${day}`)).toEqual({});
+    expect(await w.store.zCard(`board:${day}`)).toBe(1);
+    await w.call('POST', '/internal/menu/daily-post', {});
+    expect(w.reddit.posts.filter((p) => p.postData.kind === 'daily')).toHaveLength(2);
+    // The delete trigger that follows does not touch the day's data either.
+    await w.call('POST', '/internal/triggers/on-post-delete', { type: 'PostDelete', postId: post.id });
+    expect(await w.store.zCard(`board:${day}`)).toBe(1);
+  });
+
+  it('refuses a post written by a player or one that does not exist', async () => {
+    const w = world();
+    const post = await dailyPost(w);
+    const day = todayKey(T0);
+    const mine = await w.reddit.submitUserPost({ title: 't', postData: post.postData, text: 'x' });
+    const a = await w.call<{ showToast: string }>('POST', '/internal/menu/delete-post', { location: 'post', targetId: mine.id });
+    expect(a.json.showToast).toBe('Only Glowblown posts can be deleted here');
+    const b = await w.call<{ showToast: string }>('POST', '/internal/menu/delete-post', { location: 'post', targetId: 't3_nope' });
+    expect(b.json.showToast).toBe('Only Glowblown posts can be deleted here');
+    expect(w.reddit.deleted.size).toBe(0);
+    expect((await w.store.hGetAll(`daily:${day}`)).postId).toBe(post.id);
+  });
+
+  it('numbers a post by its date even when the order was cached under the old numbering', async () => {
+    const w = world(Date.UTC(2026, 11, 8, 10, 0, 0));
+    for (const [day, n] of [['2026-12-07', 7], ['2026-12-08', 8]] as const) {
+      const { order } = await getDayOrder(w.deps, day);
+      await w.store.set(`order:${day}`, JSON.stringify({ order: { ...order, dayNumber: n - 1 } }));
+      await w.call('POST', '/internal/form/date-post', { day });
+      expect(w.reddit.posts.at(-1)!.title).toMatch(new RegExp(`^Glowblown #${n} · `));
+    }
   });
 });

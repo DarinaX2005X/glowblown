@@ -67,6 +67,11 @@ export type RedditPort = {
   postScore(postId: string): Promise<number | null>;
   /** True only when Reddit confirms the post was removed by a moderator or deleted; any doubt gives false. */
   postGone(postId: string): Promise<boolean>;
+  /**
+   * Deletes a post if the app itself wrote it (post.delete(), or post.remove() when deleting fails).
+   * 'foreign' means someone else wrote it, or Reddit could not say: nothing was touched.
+   */
+  deleteAppPost(postId: string): Promise<'deleted' | 'removed' | 'foreign'>;
   /** Uploads a card (data URL) through media.upload. */
   uploadImage(dataUrl: string): Promise<UploadedImage>;
 };

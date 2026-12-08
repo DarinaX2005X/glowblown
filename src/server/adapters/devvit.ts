@@ -89,6 +89,20 @@ const redditPort: RedditPort = {
     }
   },
 
+  async deleteAppPost(postId) {
+    const post = await reddit.getPostById(assertPostId(postId));
+    const app = await reddit.getAppUser();
+    if (!app || post.authorName !== app.username) return 'foreign';
+    try {
+      await post.delete();
+      return 'deleted';
+    } catch (error) {
+      console.error('[menu] delete failed, removing instead', error);
+      await post.remove();
+      return 'removed';
+    }
+  },
+
   async uploadImage(dataUrl) {
     const asset = await media.upload({ url: dataUrl, type: 'image' });
     return { mediaId: asset.mediaId, mediaUrl: asset.mediaUrl };

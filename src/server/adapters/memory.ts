@@ -166,6 +166,8 @@ export type FakeReddit = RedditPort & {
   scores: Map<string, number>;
   /** Post ids a moderator removed (still readable, but gone from the feed). */
   removed: Set<string>;
+  /** Post ids the app deleted for good. */
+  deleted: Set<string>;
   /** Make the next call of that kind fail, to exercise the "Reddit said no" paths. */
   failNext: { post: boolean; comment: boolean; flair: boolean; upload: boolean };
 };
@@ -178,6 +180,7 @@ export function fakeReddit(): FakeReddit {
   const uploads: FakeReddit['uploads'] = [];
   const scores = new Map<string, number>();
   const removed = new Set<string>();
+  const deleted = new Set<string>();
   const failNext = { post: false, comment: false, flair: false, upload: false };
   const thing = (prefix: string): CreatedThing => {
     n++;
@@ -197,6 +200,7 @@ export function fakeReddit(): FakeReddit {
     uploads,
     scores,
     removed,
+    deleted,
     failNext,
     async submitDailyPost({ title, postData, shareImageUrl }) {
       trip('post');
@@ -236,6 +240,13 @@ export function fakeReddit(): FakeReddit {
     },
     async postGone(postId) {
       return removed.has(postId);
+    },
+    async deleteAppPost(postId) {
+      const post = posts.find((p) => p.id === postId);
+      if (!post || post.asUser || deleted.has(postId)) return 'foreign';
+      scores.delete(postId);
+      deleted.add(postId);
+      return 'deleted';
     },
     async uploadImage(dataUrl): Promise<UploadedImage> {
       trip('upload');

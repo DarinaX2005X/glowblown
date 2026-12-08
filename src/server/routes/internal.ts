@@ -116,6 +116,25 @@ export function createInternal(deps: Deps): Hono {
     }
   });
 
+  // Only the author can delete a post, and that is the app. The menu is for posts with a wrong
+  // title or a stale design that a moderator cannot take down any other way.
+  internal.post('/menu/delete-post', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { targetId?: unknown } | null;
+    const postId = typeof body?.targetId === 'string' ? body.targetId : '';
+    if (!postId.startsWith('t3_')) return c.json<UiResponse>({ showToast: 'Only Glowblown posts can be deleted here' });
+    try {
+      const outcome = await deps.reddit.deleteAppPost(postId);
+      if (outcome === 'foreign') return c.json<UiResponse>({ showToast: 'Only Glowblown posts can be deleted here' });
+      // Forget the post and, if it was the post of its day, that link: the menus can make a new one.
+      // The day's board and attempts stay.
+      await cleanupPost(deps, postId);
+      return c.json<UiResponse>({ showToast: { text: 'Post deleted', appearance: 'success' } });
+    } catch (error) {
+      console.error('[menu] delete post failed', error);
+      return c.json<UiResponse>({ showToast: 'Could not delete the post. Check the app logs.' });
+    }
+  });
+
   const installHandler = async () => {
     try {
       const result = await ensureDailyPost(deps, todayKey(deps.now()));
